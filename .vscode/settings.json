@@ -1,0 +1,23 @@
+{
+	// C 代码风格：Caladan 风格，tab 缩进，宽度 8，80 列标尺
+	"[c]": {
+		"editor.insertSpaces": false,
+		"editor.tabSize": 8,
+		"editor.detectIndentation": false,
+		"editor.rulers": [80]
+	},
+	// .h 按 C 处理（而不是 C++）
+	"files.associations": {
+		"*.h": "c"
+	},
+	// refs/ 是只读参考仓库，不监视文件变化，省资源
+	"files.watcherExclude": {
+		"**/refs/**": true
+	},
+	// 点 main 旁边的绿三角后，自动弹出输出面板
+	"testing.automaticallyOpenTestResults": "openOnTestStart",
+	"testing.openTesting": "openOnTestStart",
+	// 让源代码管理面板能发现 refs/ 下的各个 git 仓库
+	"git.repositoryScanMaxDepth": 2,
+	"git.autoRepositoryDetection": "subFolders"
+}

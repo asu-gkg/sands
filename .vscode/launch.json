@@ -1,0 +1,33 @@
+{
+	"version": "0.2.0",
+	"configurations": [
+		{
+			// 打开 apps/ 或 tests/ 里任何一个带 main 的文件，按 F5 就跑它
+			"name": "运行当前文件",
+			"type": "lldb",
+			"request": "launch",
+			"program": "${workspaceFolder}/build/${fileBasenameNoExtension}",
+			"cwd": "${workspaceFolder}",
+			"terminal": "integrated",
+			"preLaunchTask": "build"
+		},
+		{
+			"name": "maze",
+			"type": "lldb",
+			"request": "launch",
+			"program": "${workspaceFolder}/build/maze",
+			"cwd": "${workspaceFolder}",
+			"terminal": "integrated",
+			"preLaunchTask": "build"
+		},
+		{
+			"name": "test_rollback",
+			"type": "lldb",
+			"request": "launch",
+			"program": "${workspaceFolder}/build/test_rollback",
+			"cwd": "${workspaceFolder}",
+			"terminal": "integrated",
+			"preLaunchTask": "build"
+		}
+	]
+}

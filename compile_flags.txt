@@ -1,0 +1,4 @@
+-Isrc/inc
+-Wall
+-Wextra
+-std=gnu11

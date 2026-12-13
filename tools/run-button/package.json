@@ -1,0 +1,14 @@
+{
+	"name": "sands-runner",
+	"displayName": "sands 运行按钮",
+	"publisher": "local",
+	"version": "0.1.1",
+	"description": "在 src/apps/ 和 src/tests/ 里每个 int main 旁边放一个绿色三角，点击即编译并运行",
+	"engines": {
+		"vscode": "^1.80.0"
+	},
+	"main": "./extension.js",
+	"activationEvents": [
+		"workspaceContains:src/inc/sands/box.h"
+	]
+}
