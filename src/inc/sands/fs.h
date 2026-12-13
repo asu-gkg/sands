@@ -27,3 +27,4 @@ struct filesystem {
 bool fs_write(struct filesystem *fs, const char *name, const char *text);
 const char *fs_read(struct filesystem *fs, const char *name);
 bool fs_remove(struct filesystem *fs, const char *name);
+const char *fs_name_at(struct filesystem *fs, int index);

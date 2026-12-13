@@ -74,3 +74,11 @@ bool fs_remove(struct filesystem *fs, const char *name)
 	file->in_use = false;
 	return true;
 }
+
+/* fs_name_at - returns the name of the file in table entry @index, or NULL */
+const char *fs_name_at(struct filesystem *fs, int index)
+{
+	if (!fs->files[index].in_use)
+		return NULL;
+	return fs->files[index].name;
+}
