@@ -53,6 +53,34 @@ static void run_rm(struct filesystem *fs, const char *name, char *output)
 			 "rm: %s: no such file\n", name);
 }
 
+/* echo TEXT > NAME - writes TEXT into the file NAME */
+static void run_echo(struct filesystem *fs, const char *arguments, char *output)
+{
+	const char *arrow = strstr(arguments, " > ");
+	const char *name;
+	char text[FS_MAX_TEXT_LENGTH];
+	size_t text_length;
+
+	if (arrow == NULL) {
+		snprintf(output, SHELL_OUTPUT_SIZE, "usage: echo TEXT > NAME\n");
+		return;
+	}
+
+	/* TEXT is everything before the arrow, NAME is everything after */
+	text_length = arrow - arguments;
+	name = arrow + strlen(" > ");
+	if (text_length >= FS_MAX_TEXT_LENGTH) {
+		snprintf(output, SHELL_OUTPUT_SIZE, "echo: text is too long\n");
+		return;
+	}
+	memcpy(text, arguments, text_length);
+	text[text_length] = '\0';
+
+	if (!fs_write(fs, name, text))
+		snprintf(output, SHELL_OUTPUT_SIZE,
+			 "echo: cannot write %s\n", name);
+}
+
 /**
  * shell_run_command - runs one command line
  * @fs: the file system the command works on
@@ -74,6 +102,12 @@ void shell_run_command(struct filesystem *fs, const char *command,
 	arguments = arguments_after(command, "cat ");
 	if (arguments != NULL) {
 		run_cat(fs, arguments, output);
+		return;
+	}
+
+	arguments = arguments_after(command, "echo ");
+	if (arguments != NULL) {
+		run_echo(fs, arguments, output);
 		return;
 	}
 
