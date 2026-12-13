@@ -20,6 +20,40 @@ static struct file *find_file(struct filesystem *fs, const char *name)
 	return NULL;
 }
 
+/* returns a table entry that no file is using, or NULL if the table is full */
+static struct file *find_unused_entry(struct filesystem *fs)
+{
+	int i;
+
+	for (i = 0; i < FS_MAX_FILES; i++) {
+		if (!fs->files[i].in_use)
+			return &fs->files[i];
+	}
+	return NULL;
+}
+
+/* fs_write - creates the file @name, or replaces its text if it exists */
+bool fs_write(struct filesystem *fs, const char *name, const char *text)
+{
+	struct file *file;
+
+	if (strlen(name) >= FS_MAX_NAME_LENGTH)
+		return false;
+	if (strlen(text) >= FS_MAX_TEXT_LENGTH)
+		return false;
+
+	file = find_file(fs, name);
+	if (file == NULL)
+		file = find_unused_entry(fs);
+	if (file == NULL)
+		return false;
+
+	file->in_use = true;
+	strcpy(file->name, name);
+	strcpy(file->text, text);
+	return true;
+}
+
 /* fs_read - returns the text of the file @name, or NULL if there is none */
 const char *fs_read(struct filesystem *fs, const char *name)
 {
@@ -28,4 +62,15 @@ const char *fs_read(struct filesystem *fs, const char *name)
 	if (file == NULL)
 		return NULL;
 	return file->text;
+}
+
+/* fs_remove - deletes the file @name; returns false if there is none */
+bool fs_remove(struct filesystem *fs, const char *name)
+{
+	struct file *file = find_file(fs, name);
+
+	if (file == NULL)
+		return false;
+	file->in_use = false;
+	return true;
 }

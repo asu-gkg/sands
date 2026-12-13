@@ -24,4 +24,6 @@ struct filesystem {
 	struct file	files[FS_MAX_FILES];
 };
 
+bool fs_write(struct filesystem *fs, const char *name, const char *text);
 const char *fs_read(struct filesystem *fs, const char *name);
+bool fs_remove(struct filesystem *fs, const char *name);
