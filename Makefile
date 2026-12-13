@@ -3,18 +3,18 @@
 CC	= gcc
 CFLAGS	= -g -Og -Wall -Wextra -Isrc/inc
 
-box_src	 = $(wildcard src/box/*.c)
-box_hdr	 = $(wildcard src/inc/sands/*.h)
+lib_src	 = $(wildcard src/box/*.c src/fs/*.c)
+lib_hdr	 = $(wildcard src/inc/sands/*.h)
 programs = $(patsubst %.c,build/%,$(notdir $(wildcard src/apps/*.c src/tests/*.c)))
 
 vpath %.c src/apps src/tests
 
 all: $(programs)
 
-# each program is one .c file linked with the box sources
-build/%: %.c $(box_src) $(box_hdr)
+# each program is one .c file linked with the library sources
+build/%: %.c $(lib_src) $(lib_hdr)
 	@mkdir -p build
-	$(CC) $(CFLAGS) $< $(box_src) -o $@
+	$(CC) $(CFLAGS) $< $(lib_src) -o $@
 
 clean:
 	rm -rf build
