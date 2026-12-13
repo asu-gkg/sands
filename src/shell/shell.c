@@ -62,7 +62,8 @@ static void run_echo(struct filesystem *fs, const char *arguments, char *output)
 	size_t text_length;
 
 	if (arrow == NULL) {
-		snprintf(output, SHELL_OUTPUT_SIZE, "usage: echo TEXT > NAME\n");
+		snprintf(output, SHELL_OUTPUT_SIZE,
+			 "usage: echo TEXT > NAME\n");
 		return;
 	}
 
