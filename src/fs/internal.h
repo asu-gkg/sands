@@ -22,6 +22,7 @@ struct inode {
 	int	kind;		/* an fs_kind; FS_NOTHING if not in use */
 	int	parent;		/* for a directory: the directory it is in */
 	size_t	size;		/* how many bytes it holds */
+	int	pipe;		/* for a named pipe: which pipe it names */
 	bool	is_executable;	/* for a file: it may be run as a program */
 	/* when its content last changed, in nanoseconds since 1970 */
 	long	changed_at;

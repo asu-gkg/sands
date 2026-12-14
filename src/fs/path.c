@@ -153,6 +153,20 @@ int fs_create_directory(int start, const char *path)
 	return create(start, path, FS_DIRECTORY);
 }
 
+int fs_create_named_pipe(int start, const char *path, int pipe)
+{
+	int number = create(start, path, FS_NAMED_PIPE);
+
+	if (number >= 0)
+		inode_get(number)->pipe = pipe;
+	return number;
+}
+
+int fs_pipe_of(int number)
+{
+	return inode_get(number)->pipe;
+}
+
 /* fs_delete - removes the file, or the empty directory, at @path */
 int fs_delete(int start, const char *path)
 {

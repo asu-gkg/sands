@@ -21,6 +21,7 @@ enum fs_kind {
 	FS_NOTHING = 0,
 	FS_FILE,
 	FS_DIRECTORY,
+	FS_NAMED_PIPE,	/* a name under which programs find a pipe */
 };
 
 /* sets up an empty file system in the @size bytes at @area (all zeroes) */
@@ -42,6 +43,13 @@ int fs_lookup(int start, const char *path);
 int fs_create_file(int start, const char *path);
 /* makes a new, empty directory at @path and returns its number */
 int fs_create_directory(int start, const char *path);
+/*
+ * Makes a named pipe at @path: an entry that holds no bytes itself but
+ * says which pipe (see pipe.h) programs that open it are to share.
+ * Returns its number; fs_pipe_of() tells the pipe again.
+ */
+int fs_create_named_pipe(int start, const char *path, int pipe);
+int fs_pipe_of(int number);
 /* removes the file, or the empty directory, at @path; returns 0 */
 int fs_delete(int start, const char *path);
 
