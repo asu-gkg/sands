@@ -27,6 +27,7 @@ void box_init(void)
 {
 	shared_init();
 	store_init();
+	snap_init();
 	box_memory = memory_create(thread_area_size() + DATA_SIZE);
 	thread_area_init(box_memory);
 }
@@ -97,6 +98,8 @@ int box_fork(void)
 	copy_id = fork();
 	if (copy_id < 0)
 		abort();
+	if (copy_id == 0)
+		snap_copy_started();
 	return copy_id;
 }
 

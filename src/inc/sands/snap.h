@@ -15,6 +15,10 @@
  * A snapshot that only its single child still needs is folded into that
  * child: the child keeps the pages it lacked, and older versions of pages
  * the child stores itself are freed. This keeps chains short.
+ *
+ * The tree is in shared memory. The box and all its copies see the same
+ * snapshots, and any of them can restore a snapshot that another one took.
+ * Each process has its own current snapshot.
  */
 
 #pragma once
@@ -22,6 +26,11 @@
 #include <stddef.h>
 
 struct snap;
+
+/* call once, after shared_init() */
+void snap_init(void);
+/* call in a new copy of the box, right after the fork that made it */
+void snap_copy_started(void);
 
 /*
  * Takes a snapshot of the memory as it is now. Returns NULL, and changes

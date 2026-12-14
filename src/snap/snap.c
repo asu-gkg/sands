@@ -136,8 +136,8 @@ static void set_current_snap(struct snap *snap)
 	compact_chain(current_snap);
 }
 
-/* snap_take - stores the pages written since the current snapshot */
-struct snap *snap_take(void)
+/* stores the pages written since the current snapshot; needs the lock */
+static struct snap *take(void)
 {
 	size_t *dirty_pages = malloc(memory_page_count() * sizeof(size_t));
 	size_t dirty_count = memory_list_dirty_pages(dirty_pages);
@@ -172,11 +172,46 @@ struct snap *snap_take(void)
 	return snap;
 }
 
+/* snap_take - takes a snapshot of the memory as it is now */
+struct snap *snap_take(void)
+{
+	struct snap *snap;
+
+	shared_lock();
+	snap = take();
+	shared_unlock();
+	return snap;
+}
+
 /* snap_release - the caller no longer needs @snap */
 void snap_release(struct snap *snap)
 {
+	shared_lock();
 	unhold(snap);
 	compact_chain(current_snap);
+	shared_unlock();
+}
+
+/* called when this process exits: it is no longer at any snapshot */
+static void leave_current_snap(void)
+{
+	shared_lock();
+	set_current_snap(NULL);
+	shared_unlock();
+}
+
+/* snap_init - call once, after shared_init() */
+void snap_init(void)
+{
+	atexit(leave_current_snap);
+}
+
+/* snap_copy_started - the copy is at the same snapshot as the original */
+void snap_copy_started(void)
+{
+	shared_lock();
+	hold(current_snap);
+	shared_unlock();
 }
 
 /* snap_total_stored_size - bytes stored by all the snapshots still kept */
@@ -272,11 +307,13 @@ static void mark_dirty_pages(bool *is_marked)
  */
 void snap_restore(struct snap *target)
 {
-	const struct snap *shared = shared_ancestor(current_snap, target);
+	const struct snap *shared;
 	size_t page_count = memory_page_count();
 	bool *may_differ = calloc(page_count, sizeof(bool));
 	size_t page_number;
 
+	shared_lock();
+	shared = shared_ancestor(current_snap, target);
 	mark_dirty_pages(may_differ);
 	mark_stored_pages(current_snap, shared, may_differ);
 	mark_stored_pages(target, shared, may_differ);
@@ -290,4 +327,5 @@ void snap_restore(struct snap *target)
 	/* the memory now equals @target, with nothing written since */
 	set_current_snap(target);
 	memory_clear_dirty();
+	shared_unlock();
 }
