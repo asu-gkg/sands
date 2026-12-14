@@ -8,9 +8,9 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 
 #include <sands/box.h>
+#include <sands/memory.h>
 #include <sands/thread.h>
 
 #define DATA_SIZE	(128 * 1024)
@@ -27,12 +27,8 @@ static size_t box_memory_size;
 /* box_init - creates an empty box; add threads to it with thread_spawn() */
 void box_init(void)
 {
-	box_memory_size = thread_area_size() + DATA_SIZE;
-	box_memory = mmap(NULL, box_memory_size, PROT_READ | PROT_WRITE,
-			  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	if (box_memory == MAP_FAILED)
-		abort();
-
+	box_memory = memory_create(thread_area_size() + DATA_SIZE);
+	box_memory_size = memory_page_count() * MEMORY_PAGE_SIZE;
 	thread_area_init(box_memory);
 }
 
