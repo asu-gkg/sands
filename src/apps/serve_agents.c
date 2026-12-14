@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 
 #include <sands/box.h>
@@ -94,9 +95,35 @@ struct agent {
 	double		ready_at_ms;	/* when its model's answer arrives */
 };
 
+/* what the whole service has done so far */
+struct totals {
+	int	served;		/* steps done, by all agents together */
+	double	busy_ms;	/* time spent on those steps */
+};
+
+/*
+ * The agents, the totals and the delays are in memory that copies of this
+ * process share with it (see box_fork()), so that later several processes
+ * can serve the same agents.
+ */
 static struct agent *agents;
+static struct totals *totals;
+static double *delays;		/* for each step done: its wait for a box */
 static int agent_count;
 static char answer[WORKER_ANSWER_SIZE];
+
+/* returns @size zeroed bytes that copies of this process will share */
+static void *share(size_t size)
+{
+	void *memory = mmap(NULL, size, PROT_READ | PROT_WRITE,
+			    MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+
+	if (memory == MAP_FAILED) {
+		puts("no memory for the agents");
+		exit(1);
+	}
+	return memory;
+}
 
 /* the clock, in milliseconds */
 static double now_ms(void)
@@ -193,21 +220,21 @@ static int compare_times(const void *first, const void *second)
  */
 static void serve_all(void)
 {
-	double *delays = malloc(agent_count * step_count * sizeof(double));
 	double start_ms = now_ms();
-	double busy_ms = 0, serve_start_ms, run_ms;
+	double serve_start_ms, run_ms;
 	struct agent *agent;
-	int served = 0;
+	int served;
 
 	while ((agent = next_agent()) != NULL) {
 		wait_until(agent->ready_at_ms);
 		serve_start_ms = now_ms();
-		delays[served] = serve_start_ms - agent->ready_at_ms;
-		served = served + 1;
+		delays[totals->served] = serve_start_ms - agent->ready_at_ms;
+		totals->served = totals->served + 1;
 		serve(agent);
-		busy_ms = busy_ms + now_ms() - serve_start_ms;
+		totals->busy_ms = totals->busy_ms + now_ms() - serve_start_ms;
 	}
 	run_ms = now_ms() - start_ms;
+	served = totals->served;
 	qsort(delays, served, sizeof(double), compare_times);
 	printf("%d agents did %d steps in %.1f s\n", agent_count, served,
 	       run_ms / 1000.0);
@@ -216,7 +243,7 @@ static void serve_all(void)
 	       delays[served / 2], delays[served * 99 / 100],
 	       delays[served - 1]);
 	printf("the box was busy %.0f%% of the time, %.2f ms for a step\n",
-	       100.0 * busy_ms / run_ms, busy_ms / served);
+	       100.0 * totals->busy_ms / run_ms, totals->busy_ms / served);
 }
 
 int main(int argument_count, char **arguments)
@@ -247,7 +274,9 @@ int main(int argument_count, char **arguments)
 	/* every agent starts as this one snapshot of the prepared worker */
 	prepared = box_commit();
 	agent_count = atoi(arguments[4]);
-	agents = calloc(agent_count, sizeof(struct agent));
+	agents = share(agent_count * sizeof(struct agent));
+	totals = share(sizeof(struct totals));
+	delays = share(agent_count * step_count * sizeof(double));
 	for (number = 0; number < agent_count; number++) {
 		agents[number].state = prepared;
 		look_ahead(&agents[number]);
