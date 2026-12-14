@@ -21,16 +21,11 @@
 #include <time.h>
 
 #include <sands/box.h>
-#include <sands/channel.h>
-#include <sands/fs.h>
-#include <sands/import.h>
+#include <sands/worker.h>
 
-/* the named pipes on which the worker takes orders and answers them */
-#define ORDERS		"/tmp/agent.in"
-#define ANSWERS		"/tmp/agent.out"
-#define LINE_SIZE	(1024 * 1024)
+#define LINE_SIZE	WORKER_ANSWER_SIZE
 
-static char answer[LINE_SIZE];
+static char answer[WORKER_ANSWER_SIZE];
 
 /* a checkpoint of the recorded run, and the snapshot that stands for it */
 #define ID_SIZE			32
@@ -51,24 +46,13 @@ static double now_ms(void)
 	return now.tv_sec * 1000.0 + now.tv_nsec / 1000000.0;
 }
 
-/* sends the worker an order and waits for its answer; true if all is well */
-static bool order_worker(const char *order)
-{
-	channel_send_line(ORDERS, order);
-	if (!channel_receive_line(ANSWERS, answer, LINE_SIZE)) {
-		puts("the worker stopped");
-		exit(1);
-	}
-	return strstr(answer, "\"ok\": true") != NULL;
-}
-
 /* one step of the run: the worker does its actions, then comes a commit */
 static double do_checkpoint(const char *id, const char *order)
 {
 	struct checkpoint *checkpoint = &checkpoints[checkpoint_count];
 	double start;
 
-	if (!order_worker(order))
+	if (!worker_order(order, answer))
 		printf("WRONG: step %s failed: %.300s\n", id, answer);
 	start = now_ms();
 	checkpoint->snap = box_commit();
@@ -128,26 +112,9 @@ static void replay(FILE *schedule)
 	       checkout_ms / checkout_count);
 }
 
-/* copies in the worker, the task's repository, and the programs they use */
-static void fill_box(const char *python, const char *worker_directory,
-		     const char *repository)
-{
-	import_python(python);
-	import_program("/bin/bash");
-	import_program("/usr/bin/git");
-	import_program("/usr/bin/grep");
-	fs_create_directory(FS_TOP, "/tmp");
-	if (import_from_host(worker_directory, "/app") < 0 ||
-	    import_from_host(repository, "/testbed") < 0) {
-		puts("could not copy the worker or the repository in");
-		exit(1);
-	}
-}
-
 int main(int argument_count, char **arguments)
 {
 	const char *python = getenv("SANDS_PYTHON");
-	const char *worker_arguments[2] = { python, "/app/agent.py" };
 	FILE *schedule;
 
 	if (python == NULL || argument_count != 4) {
@@ -156,14 +123,9 @@ int main(int argument_count, char **arguments)
 		return 1;
 	}
 	box_init();
-	fill_box(python, arguments[1], arguments[2]);
-	box_start_with(python, 2, worker_arguments);
-	while (!channel_exists(ANSWERS) && box_run())
-		;
-	/* the worker reads the repository's sources before the run starts */
-	if (!order_worker("{\"ctrl\": \"worker_index_build\", "
-			  "\"ctrl_id\": \"index\", \"root\": \"/testbed\"}")) {
-		printf("the worker could not read the repository: %s\n", answer);
+	if (!worker_import(python, arguments[1]) ||
+	    !worker_start(python, arguments[2])) {
+		puts("could not start the worker on the repository");
 		return 1;
 	}
 	schedule = fopen(arguments[3], "r");
