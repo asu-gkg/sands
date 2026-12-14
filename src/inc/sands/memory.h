@@ -28,6 +28,14 @@ size_t memory_page_count(void);
 /* where page @page_number starts; pages are numbered from 0 */
 void *memory_page(size_t page_number);
 
+/*
+ * A copy of this process made with fork() must go on knowing which pages
+ * were written. Call the first of these just before fork(), and the
+ * second in the new process as the first thing it does.
+ */
+void memory_prepare_copy(void);
+void memory_continue_in_copy(void);
+
 /* forgets every write so far: from now on, no page counts as written */
 void memory_clear_dirty(void);
 /*

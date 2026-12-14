@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/userfaultfd.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,10 +115,42 @@ static void collect_written(void)
 	}
 }
 
+static int compare_page_numbers(const void *first, const void *second)
+{
+	size_t first_number = *(const size_t *)first;
+	size_t second_number = *(const size_t *)second;
+
+	if (first_number < second_number)
+		return -1;
+	return first_number > second_number;
+}
+
+/* puts @written_pages in order and drops numbers that are there twice */
+static void tidy_written(void)
+{
+	size_t kept_count = 0;
+	size_t i;
+
+	qsort(written_pages, written_count, sizeof(size_t),
+	      compare_page_numbers);
+	for (i = 0; i < written_count; i++) {
+		if (i > 0 && written_pages[i] == written_pages[i - 1])
+			continue;
+		written_pages[kept_count] = written_pages[i];
+		kept_count = kept_count + 1;
+	}
+	written_count = kept_count;
+}
+
 /* memory_list_dirty_pages - finds the pages written since the last clear */
 size_t memory_list_dirty_pages(size_t *page_numbers)
 {
+	bool had_some = written_count > 0;
+
 	collect_written();
+	/* a page listed before and written again is now there twice */
+	if (had_some)
+		tidy_written();
 	memcpy(page_numbers, written_pages, written_count * sizeof(size_t));
 	return written_count;
 }
@@ -127,4 +160,24 @@ void memory_clear_dirty(void)
 {
 	collect_written();
 	written_count = 0;
+}
+
+/* memory_prepare_copy - call just before fork(): see memory.h */
+void memory_prepare_copy(void)
+{
+	collect_written();
+}
+
+/* memory_continue_in_copy - call in the new process: see memory.h */
+void memory_continue_in_copy(void)
+{
+	size_t count_at_fork = written_count;
+
+	/* the protection did not come along, so every page looks written */
+	close(protector);
+	close(pagemap_file);
+	dirty_start();
+	collect_written();
+	/* what really was written is what the original had found */
+	written_count = count_at_fork;
 }

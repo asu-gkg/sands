@@ -237,11 +237,14 @@ int box_fork(void)
 	fflush(NULL);
 
 	/* the kernel shares the memory and copies a page only when written */
+	memory_prepare_copy();
 	copy_id = fork();
 	if (copy_id < 0)
 		abort();
-	if (copy_id == 0)
+	if (copy_id == 0) {
+		memory_continue_in_copy();
 		snap_copy_started();
+	}
 	return copy_id;
 }
 
