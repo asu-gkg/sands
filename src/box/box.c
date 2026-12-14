@@ -6,6 +6,11 @@
  * A snapshot of the block therefore captures the guest completely.
  */
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <sands/box.h>
 #include <sands/memory.h>
 #include <sands/snap.h>
@@ -75,4 +80,29 @@ size_t box_stored_size(void)
 void box_set_storage_limit(size_t bytes)
 {
 	store_set_limit(bytes);
+}
+
+/* box_fork - makes a copy of this process, box and snapshots included */
+int box_fork(void)
+{
+	int copy_id;
+
+	/* print what is still buffered, or both processes would print it */
+	fflush(NULL);
+
+	/* the kernel shares the memory and copies a page only when written */
+	copy_id = fork();
+	if (copy_id < 0)
+		abort();
+	return copy_id;
+}
+
+/* box_wait - waits until the copy @copy_id has exited */
+int box_wait(int copy_id)
+{
+	int status;
+
+	if (waitpid(copy_id, &status, 0) < 0)
+		abort();
+	return WEXITSTATUS(status);
 }

@@ -17,6 +17,16 @@ void box_checkout(struct snap *snap);
 /* says the caller no longer needs @snap; it is freed once nothing else does */
 void box_release(struct snap *snap);
 
+/*
+ * Splits the box in two. The operating system makes a copy of this whole
+ * process, so afterwards there are two processes, each with its own box in
+ * the same state. They run at the same time and no longer affect each other.
+ * Returns 0 in the copy, and the copy's id in the original.
+ */
+int box_fork(void);
+/* waits until the copy @copy_id has exited, and returns its exit code */
+int box_wait(int copy_id);
+
 /* how many bytes the whole box is: what a full copy of it would take */
 size_t box_size(void);
 /* how many bytes @snap stores itself: the pages changed since its parent */
