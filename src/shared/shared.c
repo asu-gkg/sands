@@ -18,7 +18,7 @@
 
 /* blocks are handed out in multiples of BLOCK_UNIT bytes */
 #define BLOCK_UNIT	64
-#define MOST_UNITS	128
+#define MOST_UNITS	4096
 
 struct free_block {
 	struct free_block	*next;
