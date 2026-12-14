@@ -150,3 +150,49 @@ long inode_write(int number, const void *buffer, size_t count, size_t offset)
 		return -ENOSPC;
 	return done;
 }
+
+/* gives back the block whose number is kept at @place, if there is one */
+static void free_block_at(int *place)
+{
+	if (place == NULL || *place == 0)
+		return;
+	block_free(*place);
+	*place = 0;
+}
+
+/* inode_set_size - makes it hold exactly @size bytes */
+void inode_set_size(int number, size_t size)
+{
+	struct inode *inode = inode_get(number);
+	size_t blocks_kept = size / BLOCK_SIZE;
+	size_t blocks_had = inode->size / BLOCK_SIZE + 1;
+	size_t used_in_last = size % BLOCK_SIZE;
+	size_t index;
+	int *place;
+	char *last_block;
+
+	/* the last block kept may be used only in part: clear the rest */
+	if (used_in_last != 0) {
+		place = block_number_place(inode, blocks_kept, false);
+		if (place != NULL && *place != 0 && size < inode->size) {
+			last_block = block_address(*place);
+			memset(last_block + used_in_last, 0,
+			       BLOCK_SIZE - used_in_last);
+		}
+		blocks_kept = blocks_kept + 1;
+	}
+
+	for (index = blocks_kept; index < blocks_had; index++)
+		free_block_at(block_number_place(inode, index, false));
+	/* the block of further numbers is not needed for the direct blocks */
+	if (blocks_kept <= DIRECT_BLOCK_COUNT)
+		free_block_at(&inode->more_blocks);
+	inode->size = size;
+}
+
+/* inode_free - gives back the inode and every block it holds */
+void inode_free(int number)
+{
+	inode_set_size(number, 0);
+	inode_get(number)->kind = FS_NOTHING;
+}
