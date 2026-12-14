@@ -1,19 +1,19 @@
 /*
- * test_two_tasks.c - several tasks in one box are committed and checked out
- * together, and a task that has finished stays finished
+ * test_two_threads.c - several threads in one box are committed and checked out
+ * together, and a thread that has finished stays finished
  */
 
 #include <stdio.h>
 
 #include <sands/box.h>
-#include <sands/task.h>
+#include <sands/thread.h>
 
-/* what the tasks share; it lives in the box's data */
+/* what the threads share; it lives in the box's data */
 struct log {
 	int	line_count;
 };
 
-/* runs for one turn only: returning from the program ends the task */
+/* runs for one turn only: returning from the program ends the thread */
 static void setup_program(void)
 {
 	printf("  setup:   created the log, exiting\n");
@@ -27,7 +27,7 @@ static void writer_program(void)
 	for (;;) {
 		log->line_count = log->line_count + 1;
 		printf("  writer:  wrote line %d\n", log->line_count);
-		task_yield();
+		thread_yield();
 	}
 }
 
@@ -38,7 +38,7 @@ static void counter_program(void)
 
 	for (;;) {
 		printf("  counter: log has %d lines\n", log->line_count);
-		task_yield();
+		thread_yield();
 	}
 }
 
@@ -47,9 +47,9 @@ int main(void)
 	struct snap *snap_after_two_lines;
 
 	box_init();
-	task_spawn(setup_program);
-	task_spawn(writer_program);
-	task_spawn(counter_program);
+	thread_spawn(setup_program);
+	thread_spawn(writer_program);
+	thread_spawn(counter_program);
 
 	box_run();
 	box_run();

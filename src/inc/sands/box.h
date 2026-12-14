@@ -4,7 +4,7 @@
 
 #pragma once
 
-struct snap;	/* a saved copy of the box: every task and all the data */
+struct snap;	/* a saved copy of the box: every thread and all the data */
 
 void box_init(void);
 void *box_mem(void);

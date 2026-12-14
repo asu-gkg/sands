@@ -3,7 +3,7 @@
 CC	= gcc
 CFLAGS	= -g -Og -Wall -Wextra -Isrc/inc
 
-lib_src	 = $(wildcard src/box/*.c src/fs/*.c src/shell/*.c src/task/*.c)
+lib_src	 = $(wildcard src/box/*.c src/fs/*.c src/shell/*.c src/thread/*.c)
 lib_hdr	 = $(wildcard src/inc/sands/*.h)
 programs = $(patsubst %.c,build/%,$(notdir $(wildcard src/apps/*.c src/tests/*.c)))
 

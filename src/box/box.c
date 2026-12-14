@@ -2,7 +2,7 @@
  * box.c - the smallest sandbox: one block of memory
  *
  * Everything the guest is lives in the block. The start of it belongs to
- * the tasks (their registers and stacks); the rest is the guest's data.
+ * the threads (their registers and stacks); the rest is the guest's data.
  * Copying the block therefore captures the guest completely.
  */
 
@@ -11,7 +11,7 @@
 #include <sys/mman.h>
 
 #include <sands/box.h>
-#include <sands/task.h>
+#include <sands/thread.h>
 
 #define DATA_SIZE	(128 * 1024)
 
@@ -24,31 +24,31 @@ struct snap {
 static char *box_memory;
 static size_t box_memory_size;
 
-/* box_init - creates an empty box; add programs to it with task_spawn() */
+/* box_init - creates an empty box; add threads to it with thread_spawn() */
 void box_init(void)
 {
-	box_memory_size = task_area_size() + DATA_SIZE;
+	box_memory_size = thread_area_size() + DATA_SIZE;
 	box_memory = mmap(NULL, box_memory_size, PROT_READ | PROT_WRITE,
 			  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (box_memory == MAP_FAILED)
 		abort();
 
-	task_area_init(box_memory);
+	thread_area_init(box_memory);
 }
 
 /* box_mem - returns the start of the guest's data */
 void *box_mem(void)
 {
-	return box_memory + task_area_size();
+	return box_memory + thread_area_size();
 }
 
-/* box_run - gives every task in the box one turn */
+/* box_run - gives every thread in the box one turn */
 void box_run(void)
 {
-	task_run_round();
+	thread_run_round();
 }
 
-/* box_commit - saves the paused guest: every task and all the data */
+/* box_commit - saves the paused guest: every thread and all the data */
 struct snap *box_commit(void)
 {
 	struct snap *snap = malloc(sizeof(*snap) + box_memory_size);
