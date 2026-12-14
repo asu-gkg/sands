@@ -260,13 +260,32 @@ void process_discard(int id)
 	process_number(id)->in_use = false;
 }
 
-/* process_exit - ends the calling process */
-void process_exit(int status)
-{
-	struct process *process = self();
+static void return_loan_of(int id);
 
-	note_space_use(process_self());
+/* the children of process @id lose their parent: nobody will collect them */
+static void release_children_of(int id)
+{
+	struct process *child;
+	int child_id;
+
+	for (child_id = 1; child_id <= PROCESS_MAX; child_id++) {
+		child = process_number(child_id);
+		if (!child->in_use || child->parent != id)
+			continue;
+		child->parent = 0;
+		if (child->has_ended)
+			child->in_use = false;
+	}
+}
+
+/* ends process @id; @status is what its parent will collect */
+static void end_process(int id, int status)
+{
+	struct process *process = process_number(id);
+
+	note_space_use(id);
 	close_all(process);
+	release_children_of(id);
 
 	if (process->parent == 0) {
 		/* nobody will collect it, so it goes at once */
@@ -275,10 +294,16 @@ void process_exit(int status)
 	}
 	process->has_ended = true;
 	process->status = status;
-	process_return_loan();
+	return_loan_of(id);
 	/* a parent that lends to another child must not be woken by this */
 	if (process_number(process->parent)->borrower == 0)
 		thread_wake(process_number(process->parent)->thread);
+}
+
+/* process_exit - ends the calling process */
+void process_exit(int status)
+{
+	end_process(process_self(), status);
 }
 
 /* process_unfinished_fork - a fork child that still uses its parent's memory */
@@ -364,20 +389,27 @@ static void restore_parent_memory(struct process *child, int child_id)
 	child->holds_saved_memory = false;
 }
 
+/* process @id no longer uses its parent's memory, if it did */
+static void return_loan_of(int id)
+{
+	struct process *process = process_number(id);
+	struct process *parent;
+
+	if (process->parent == 0)
+		return;
+	parent = process_number(process->parent);
+	if (parent->borrower != id)
+		return;
+	if (process->holds_saved_memory)
+		restore_parent_memory(process, id);
+	parent->borrower = 0;
+	thread_wake(parent->thread);
+}
+
 /* process_return_loan - the caller no longer uses its parent's memory */
 void process_return_loan(void)
 {
-	struct process *parent;
-
-	if (self()->parent == 0)
-		return;
-	parent = process_number(self()->parent);
-	if (parent->borrower != process_self())
-		return;
-	if (self()->holds_saved_memory)
-		restore_parent_memory(self(), process_self());
-	parent->borrower = 0;
-	thread_wake(parent->thread);
+	return_loan_of(process_self());
 }
 
 /* process_wait - collects a child of the calling process that has ended */
