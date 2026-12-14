@@ -45,6 +45,18 @@ void box_tag(const char *name, struct snap *snap);
 struct snap *box_find_tag(const char *name);
 
 /*
+ * A depot is a program on the network that keeps snapshots for boxes on any
+ * machine (see depot.h for how to connect to one).
+ *
+ * box_push() uploads @snap under @name, sending only the pages the depot
+ * lacks; it returns how many pages that was, or -1. box_pull() downloads the
+ * snapshot called @name, fetching only the pages this machine lacks; it
+ * returns the snapshot, ready for box_checkout(), or NULL.
+ */
+long box_push(int depot, const char *name, struct snap *snap);
+struct snap *box_pull(int depot, const char *name);
+
+/*
  * Splits the box in two. The operating system makes a copy of this whole
  * process, so afterwards there are two processes, each with its own box in
  * the same state. They run at the same time and no longer affect each other.

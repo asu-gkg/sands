@@ -20,6 +20,7 @@
 #include <sands/memory.h>
 #include <sands/pipe.h>
 #include <sands/process.h>
+#include <sands/remote.h>
 #include <sands/shared.h>
 #include <sands/snap.h>
 #include <sands/startup.h>
@@ -219,4 +220,18 @@ void box_tag(const char *name, struct snap *snap)
 struct snap *box_find_tag(const char *name)
 {
 	return snap_find_tag(name);
+}
+
+/* box_push - uploads @snap to the depot under @name */
+long box_push(int depot, const char *name, struct snap *snap)
+{
+	return remote_push(depot, name, snap);
+}
+
+/* box_pull - downloads the snapshot called @name from the depot */
+struct snap *box_pull(int depot, const char *name)
+{
+	long fetched;
+
+	return remote_pull(depot, name, &fetched);
 }
