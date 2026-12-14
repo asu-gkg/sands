@@ -114,13 +114,14 @@ int dir_next(int directory, size_t *position, char *name)
 bool dir_name_of(int directory, int number, char *name)
 {
 	struct dir_entry entry;
-	size_t position;
+	size_t position = 0;
 
-	for (position = 0; read_entry(directory, position, &entry); position++) {
-		if (entry.number != number)
-			continue;
-		strcpy(name, entry.name);
-		return true;
+	while (read_entry(directory, position, &entry)) {
+		if (entry.number == number) {
+			strcpy(name, entry.name);
+			return true;
+		}
+		position = position + 1;
 	}
 	return false;
 }

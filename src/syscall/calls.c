@@ -99,6 +99,13 @@ long calls_handle(long number, const long *arguments)
 		return call_make_directory((const char *)arguments[1]);
 	case SYS_chdir:
 		return call_change_directory((const char *)arguments[0]);
+	case SYS_rename:
+		return call_rename((const char *)arguments[0],
+				   (const char *)arguments[1]);
+	case SYS_renameat:
+	case SYS_renameat2:
+		return call_rename((const char *)arguments[1],
+				   (const char *)arguments[3]);
 	case SYS_getdents64:
 		return call_list_directory(arguments[0], (char *)arguments[1],
 					   arguments[2]);

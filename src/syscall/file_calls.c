@@ -194,7 +194,7 @@ long call_current_directory(char *path, size_t size)
 struct listed_name {
 	unsigned long	number;
 	long		next_position;
-	unsigned short	record_size;	/* of this whole record, name included */
+	unsigned short	record_size;	/* of the whole record, with name */
 	unsigned char	kind;		/* DT_DIR or DT_REG */
 	char		name[];
 };
@@ -236,4 +236,10 @@ long call_list_directory(int descriptor, char *buffer, size_t size)
 	if (number < 0)
 		return number;
 	return used;
+}
+
+/* rename: gives the file at @old_path the path @new_path */
+long call_rename(const char *old_path, const char *new_path)
+{
+	return fs_rename(process_current_directory(), old_path, new_path);
 }

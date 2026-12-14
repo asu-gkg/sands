@@ -63,3 +63,5 @@ int fs_next_entry(int directory, size_t *position, char *name);
 
 /* writes the full path of @number, starting with "/", into @path */
 int fs_path_of(int number, char *path, size_t size);
+/* gives the file at @old_path the path @new_path; a file there is replaced */
+int fs_rename(int start, const char *old_path, const char *new_path);

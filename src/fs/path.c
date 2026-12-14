@@ -258,3 +258,36 @@ int fs_path_of(int number, char *path, size_t size)
 		strcpy(path, "/");
 	return 0;
 }
+
+/* fs_rename - gives the file at @old_path the path @new_path instead */
+int fs_rename(int start, const char *old_path, const char *new_path)
+{
+	char old_name[FS_NAME_SIZE], new_name[FS_NAME_SIZE];
+	int old_holder = lookup_holder(start, old_path, old_name);
+	int new_holder = lookup_holder(start, new_path, new_name);
+	int number, replaced;
+
+	if (old_holder < 0)
+		return old_holder;
+	if (new_holder < 0)
+		return new_holder;
+	number = dir_find(old_holder, old_name);
+	if (number < 0)
+		return number;
+
+	/* a file already at the new path is replaced */
+	replaced = dir_find(new_holder, new_name);
+	if (replaced == number)
+		return 0;
+	if (replaced > 0) {
+		if (inode_get(replaced)->kind == FS_DIRECTORY)
+			return -EISDIR;
+		dir_remove(new_holder, new_name);
+		inode_free(replaced);
+	}
+
+	dir_remove(old_holder, old_name);
+	dir_add(new_holder, new_name, number);
+	inode_get(number)->parent = new_holder;
+	return 0;
+}
