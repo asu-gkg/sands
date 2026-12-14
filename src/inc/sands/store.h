@@ -1,0 +1,23 @@
+/*
+ * store.h - where the contents of pages are kept
+ *
+ * The store keeps each distinct page content only once. Putting in a content
+ * that is already there gives back the same stored page, so two snapshots
+ * that hold identical pages share one copy.
+ *
+ * A stored page is kept for as long as someone holds it. Every store_put()
+ * is one hold; store_drop() gives one back.
+ */
+
+#pragma once
+
+#include <stddef.h>
+
+struct stored_page;
+
+/* keeps the MEMORY_PAGE_SIZE bytes at @content and returns the stored page */
+struct stored_page *store_put(const void *content);
+/* the bytes of a stored page */
+const char *store_content(const struct stored_page *page);
+/* how many bytes the store holds now */
+size_t store_size(void);
