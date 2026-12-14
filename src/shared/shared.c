@@ -32,6 +32,7 @@ struct free_block {
 struct region_header {
 	pthread_mutex_t		lock;
 	size_t			used_size;	/* bytes handed out so far */
+	size_t			ready_size;	/* bytes that have real memory */
 	/* blocks given back, one list for each size in units */
 	struct free_block	*free_blocks[MOST_UNITS + 1];
 	/* the same for big blocks, one list for each of their sizes */
@@ -113,6 +114,26 @@ static struct free_block **free_list_of(size_t unit_count)
 	return &region->free_blocks[unit_count];
 }
 
+/* real memory is put behind the region this many bytes at a time */
+#define READY_STEP	(4UL * 1024 * 1024)
+
+/*
+ * Makes sure the first @size bytes of the region have real memory behind
+ * them. Linux would give each page its memory when it is first touched,
+ * one costly step per page; asking for many pages at once is much cheaper.
+ */
+static void make_ready(size_t size)
+{
+	size_t step_count;
+
+	if (size <= region->ready_size)
+		return;
+	step_count = (size - region->ready_size + READY_STEP - 1) / READY_STEP;
+	madvise((char *)region + region->ready_size, step_count * READY_STEP,
+		MADV_POPULATE_WRITE);
+	region->ready_size = region->ready_size + step_count * READY_STEP;
+}
+
 /* takes a block of @unit_count units: a returned one if any, else a new one */
 static struct block_header *take_block(size_t unit_count)
 {
@@ -129,6 +150,7 @@ static struct block_header *take_block(size_t unit_count)
 		abort();
 	block = (struct block_header *)((char *)region + region->used_size);
 	region->used_size = region->used_size + unit_count * BLOCK_UNIT;
+	make_ready(region->used_size);
 	return block;
 }
 
