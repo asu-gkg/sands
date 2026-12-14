@@ -19,6 +19,17 @@ struct snap {
 	struct stored_page **pages;	/* their contents, kept in the store */
 };
 
+#define TAG_COUNT	32
+#define TAG_NAME_SIZE	32
+
+/* a name for a snapshot, which every copy of the box can look up */
+struct tag {
+	char		name[TAG_NAME_SIZE];
+	struct snap	*snap;		/* NULL if this tag is not in use */
+};
+
+static struct tag *tags;	/* TAG_COUNT of them, in shared memory */
+
 /* the snapshot the memory was last equal to; NULL before the first one */
 static struct snap *current_snap;
 
@@ -203,7 +214,65 @@ static void leave_current_snap(void)
 /* snap_init - call once, after shared_init() */
 void snap_init(void)
 {
+	tags = shared_alloc(TAG_COUNT * sizeof(struct tag));
 	atexit(leave_current_snap);
+}
+
+/* returns the tag called @name, or NULL if there is none */
+static struct tag *find_tag(const char *name)
+{
+	int i;
+
+	for (i = 0; i < TAG_COUNT; i++) {
+		if (tags[i].snap != NULL && strcmp(tags[i].name, name) == 0)
+			return &tags[i];
+	}
+	return NULL;
+}
+
+/* returns a tag that is not in use; there must be one */
+static struct tag *find_unused_tag(void)
+{
+	int i;
+
+	for (i = 0; i < TAG_COUNT; i++) {
+		if (tags[i].snap == NULL)
+			return &tags[i];
+	}
+	abort();
+}
+
+/* snap_tag - gives @snap the name @name, taking it from any other snapshot */
+void snap_tag(const char *name, struct snap *snap)
+{
+	struct tag *tag;
+
+	shared_lock();
+	tag = find_tag(name);
+	if (tag == NULL)
+		tag = find_unused_tag();
+
+	/* the tag itself needs the snapshot, so it stays until re-tagged */
+	hold(snap);
+	unhold(tag->snap);
+	tag->snap = snap;
+	strncpy(tag->name, name, TAG_NAME_SIZE - 1);
+	shared_unlock();
+}
+
+/* snap_find_tag - returns the snapshot called @name, held for the caller */
+struct snap *snap_find_tag(const char *name)
+{
+	struct tag *tag;
+	struct snap *snap = NULL;
+
+	shared_lock();
+	tag = find_tag(name);
+	if (tag != NULL)
+		snap = tag->snap;
+	hold(snap);
+	shared_unlock();
+	return snap;
 }
 
 /* snap_copy_started - the copy is at the same snapshot as the original */

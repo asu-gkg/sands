@@ -42,6 +42,17 @@ void snap_restore(struct snap *target);
 /* says the caller no longer needs @snap and will not use it again */
 void snap_release(struct snap *snap);
 
+/*
+ * Gives @snap the name @name. Any copy of the box can then find it by that
+ * name. A name already in use moves to @snap. A tagged snapshot is kept.
+ */
+void snap_tag(const char *name, struct snap *snap);
+/*
+ * Returns the snapshot called @name, or NULL. The caller holds it as if it
+ * had taken it, and gives it up with snap_release().
+ */
+struct snap *snap_find_tag(const char *name);
+
 /* how many bytes of page content @snap stores itself, without its parents */
 size_t snap_stored_size(const struct snap *snap);
 /* how many bytes of page content all the snapshots still kept store */
