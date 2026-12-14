@@ -65,3 +65,52 @@ void task_yield(void)
 
 	swapcontext(&task->registers, &host_registers);
 }
+
+/* task_exit - frees the calling task's table entry and returns to the host */
+void task_exit(void)
+{
+	area->tasks[area->running_task].state = TASK_UNUSED;
+	setcontext(&host_registers);
+}
+
+/* the first function of every task: runs its program, then ends the task */
+static void start_task(void)
+{
+	struct task *task = &area->tasks[area->running_task];
+
+	task->program();
+	task_exit();
+}
+
+/* returns the id of a table entry that no task is using, or -1 */
+static int find_unused_task(void)
+{
+	int task_id;
+
+	for (task_id = 0; task_id < TASK_MAX; task_id++) {
+		if (area->tasks[task_id].state == TASK_UNUSED)
+			return task_id;
+	}
+	return -1;
+}
+
+/* task_spawn - prepares a new task that starts @program on its first turn */
+int task_spawn(void (*program)(void))
+{
+	struct task *task;
+	int task_id = find_unused_task();
+
+	if (task_id < 0)
+		return -1;
+
+	task = &area->tasks[task_id];
+	task->state = TASK_RUNNABLE;
+	task->program = program;
+
+	/* point the new task's registers at its own stack and at start_task */
+	getcontext(&task->registers);
+	task->registers.uc_stack.ss_sp = area->stacks[task_id];
+	task->registers.uc_stack.ss_size = TASK_STACK_SIZE;
+	makecontext(&task->registers, start_task, 0);
+	return task_id;
+}
