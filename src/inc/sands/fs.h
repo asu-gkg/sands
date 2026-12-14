@@ -34,6 +34,9 @@ const char *fs_name_at(struct filesystem *fs, int index);
  * keeps file contents in blocks. A file or directory is known by a number.
  */
 
+/* a name in a directory takes fewer bytes than this */
+#define FS_NAME_SIZE	60
+
 /* what a number stands for */
 enum fs_kind {
 	FS_NOTHING = 0,

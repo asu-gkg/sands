@@ -43,3 +43,6 @@ long inode_read(int number, void *buffer, size_t count, size_t offset);
 long inode_write(int number, const void *buffer, size_t count, size_t offset);
 /* makes it hold exactly @size bytes, dropping what lies beyond */
 void inode_set_size(int number, size_t size);
+
+/* directories; names are shorter than FS_NAME_SIZE */
+int dir_find(int directory, const char *name);
