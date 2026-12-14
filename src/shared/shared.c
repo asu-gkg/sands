@@ -14,11 +14,16 @@
 #include <sands/shared.h>
 
 /* address space set aside; real memory is only used for what is touched */
-#define REGION_SIZE	(256UL * 1024 * 1024)
+#define REGION_SIZE	(8UL * 1024 * 1024 * 1024)
 
 /* blocks are handed out in multiples of BLOCK_UNIT bytes */
 #define BLOCK_UNIT	64
 #define MOST_UNITS	4096
+/*
+ * A block of more units than that is "big". Big blocks come in a few
+ * sizes only: MOST_UNITS times 2, 4, 8, ... up to 2^BIG_SIZE_COUNT.
+ */
+#define BIG_SIZE_COUNT	16
 
 struct free_block {
 	struct free_block	*next;
@@ -29,6 +34,8 @@ struct region_header {
 	size_t			used_size;	/* bytes handed out so far */
 	/* blocks given back, one list for each size in units */
 	struct free_block	*free_blocks[MOST_UNITS + 1];
+	/* the same for big blocks, one list for each of their sizes */
+	struct free_block	*big_free_blocks[BIG_SIZE_COUNT + 1];
 };
 
 static struct region_header *region;
@@ -67,6 +74,24 @@ struct block_header {
 	size_t	unit_count;
 };
 
+/* how many units a big block of size number @big_size has */
+static size_t big_units(int big_size)
+{
+	return (size_t)MOST_UNITS << big_size;
+}
+
+/* the number of the smallest big size that holds @unit_count units */
+static int big_size_of(size_t unit_count)
+{
+	int big_size = 1;
+
+	while (big_units(big_size) < unit_count)
+		big_size = big_size + 1;
+	if (big_size > BIG_SIZE_COUNT)
+		abort();
+	return big_size;
+}
+
 /* returns how many units a block needs to hold @size bytes and its header */
 static size_t units_needed(size_t size)
 {
@@ -76,18 +101,27 @@ static size_t units_needed(size_t size)
 	if (block_size % BLOCK_UNIT != 0)
 		unit_count = unit_count + 1;
 	if (unit_count > MOST_UNITS)
-		abort();
+		return big_units(big_size_of(unit_count));
 	return unit_count;
+}
+
+/* the list of returned blocks that have exactly @unit_count units */
+static struct free_block **free_list_of(size_t unit_count)
+{
+	if (unit_count > MOST_UNITS)
+		return &region->big_free_blocks[big_size_of(unit_count)];
+	return &region->free_blocks[unit_count];
 }
 
 /* takes a block of @unit_count units: a returned one if any, else a new one */
 static struct block_header *take_block(size_t unit_count)
 {
-	struct free_block *returned = region->free_blocks[unit_count];
+	struct free_block **free_list = free_list_of(unit_count);
+	struct free_block *returned = *free_list;
 	struct block_header *block;
 
 	if (returned != NULL) {
-		region->free_blocks[unit_count] = returned->next;
+		*free_list = returned->next;
 		return (struct block_header *)returned;
 	}
 
@@ -114,9 +148,9 @@ void *shared_alloc(size_t size)
 void shared_free(void *memory)
 {
 	struct block_header *block = (struct block_header *)memory - 1;
-	size_t unit_count = block->unit_count;
+	struct free_block **free_list = free_list_of(block->unit_count);
 	struct free_block *returned = (struct free_block *)block;
 
-	returned->next = region->free_blocks[unit_count];
-	region->free_blocks[unit_count] = returned;
+	returned->next = *free_list;
+	*free_list = returned;
 }
