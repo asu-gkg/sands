@@ -11,7 +11,7 @@
 #include <sands/blocks.h>
 
 struct bookkeeping {
-	int	block_count;	/* how many blocks there are, block 0 included */
+	int	block_count;	/* how many blocks, block 0 included */
 	int	never_used;	/* blocks from this number up were never used */
 	int	last_returned;	/* the head of the list of returned blocks */
 };

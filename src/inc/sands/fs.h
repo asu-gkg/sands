@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #define FS_MAX_FILES		16
 #define FS_MAX_NAME_LENGTH	32
