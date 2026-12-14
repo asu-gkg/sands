@@ -40,6 +40,9 @@ void *memory_create(size_t size)
 	block = mapping + MEMORY_PAGE_SIZE;
 	if (mprotect(block, block_size, PROT_READ | PROT_WRITE) != 0)
 		abort();
+
+	/* a new block has not been written yet */
+	memory_clear_dirty();
 	return block;
 }
 
