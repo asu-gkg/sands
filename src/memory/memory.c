@@ -8,8 +8,11 @@
 
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <linux/fs.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -100,14 +103,71 @@ static void read_page_entries(uint64_t *entries)
 	close(pagemap_file);
 }
 
+/* how many stretches of written pages the kernel reports in one answer */
+#define STRETCHES_PER_SCAN	1024
+
+/* appends the numbers of the pages from address @start up to @end */
+static size_t add_pages(size_t *page_numbers, size_t count, uint64_t start,
+			uint64_t end)
+{
+	uint64_t address;
+
+	for (address = start; address < end; address += MEMORY_PAGE_SIZE) {
+		page_numbers[count] =
+			(address - (uintptr_t)block) / MEMORY_PAGE_SIZE;
+		count = count + 1;
+	}
+	return count;
+}
+
+/*
+ * Asks the kernel for the written pages themselves: it answers with the
+ * stretches of them. The work then depends on how much was written, not
+ * on how big the block is. Returns false if this kernel cannot do that.
+ */
+static bool scan_dirty_pages(size_t *page_numbers, size_t *dirty_count)
+{
+	static struct page_region stretches[STRETCHES_PER_SCAN];
+	struct pm_scan_arg scan = {
+		.size = sizeof(scan),
+		.start = (uintptr_t)block,
+		.end = (uintptr_t)block + page_count * MEMORY_PAGE_SIZE,
+		.vec = (uintptr_t)stretches,
+		.vec_len = STRETCHES_PER_SCAN,
+		.category_mask = PAGE_IS_SOFT_DIRTY,
+		.return_mask = PAGE_IS_SOFT_DIRTY,
+	};
+	int pagemap_file = open("/proc/self/pagemap", O_RDONLY);
+	long stretch_count = 0;
+	long i;
+
+	*dirty_count = 0;
+	/* one answer holds a limited number of stretches: ask until done */
+	while (scan.start < scan.end && stretch_count >= 0) {
+		stretch_count = ioctl(pagemap_file, PAGEMAP_SCAN, &scan);
+		for (i = 0; i < stretch_count; i++)
+			*dirty_count = add_pages(page_numbers, *dirty_count,
+						 stretches[i].start,
+						 stretches[i].end);
+		scan.start = scan.walk_end;
+	}
+	close(pagemap_file);
+	return stretch_count >= 0;
+}
+
 /* memory_list_dirty_pages - finds the pages written since the last clear */
 size_t memory_list_dirty_pages(size_t *page_numbers)
 {
-	uint64_t *entries = malloc(page_count * sizeof(uint64_t));
+	uint64_t *entries;
 	uint64_t soft_dirty_mark = 1ULL << 55;
 	size_t dirty_count = 0;
 	size_t page_number;
 
+	if (scan_dirty_pages(page_numbers, &dirty_count))
+		return dirty_count;
+	/* an older kernel: look at the record of every page instead */
+	dirty_count = 0;
+	entries = malloc(page_count * sizeof(uint64_t));
 	read_page_entries(entries);
 	for (page_number = 0; page_number < page_count; page_number++) {
 		if ((entries[page_number] & soft_dirty_mark) == 0)
