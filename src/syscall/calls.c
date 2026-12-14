@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <asm/prctl.h>
 #include <stdio.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -45,6 +46,19 @@ static long handle_newfstatat(int descriptor, const char *path,
 	if (path[0] == '\0')
 		return call_describe_open(descriptor, description);
 	return call_describe_path(path, description);
+}
+
+/* mmap: we only give out fresh memory that is not tied to a file */
+static long handle_mmap(size_t size, int flags)
+{
+	void *memory;
+
+	if (!(flags & MAP_ANONYMOUS))
+		return -ENODEV;	/* "that cannot be mapped" */
+	memory = process_map_memory(size);
+	if (memory == NULL)
+		return -ENOMEM;	/* "out of memory" */
+	return (long)memory;
 }
 
 /* arch_prctl: the only request we know is "set my FS register" */
@@ -128,6 +142,11 @@ long calls_handle(long number, const long *arguments)
 	/* calls about the program's own memory and threads are ours */
 	case SYS_brk:
 		return (long)process_move_heap_end((void *)arguments[0]);
+	case SYS_mmap:
+		return handle_mmap(arguments[1], arguments[3]);
+	case SYS_munmap:
+		process_unmap_memory((void *)arguments[0], arguments[1]);
+		return 0;
 	case SYS_arch_prctl:
 		return handle_arch_prctl(arguments[0], arguments[1]);
 	case SYS_set_tid_address:
