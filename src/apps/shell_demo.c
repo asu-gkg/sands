@@ -8,6 +8,7 @@
 
 #include <sands/box.h>
 #include <sands/shell.h>
+#include <sands/task.h>
 
 #define COMMAND_SIZE	128
 
@@ -21,7 +22,7 @@ struct machine {
 /* pauses the shell and hands control to the agent, which types a command */
 static void wait_for_command(void)
 {
-	box_yield();
+	task_yield();
 }
 
 /* the guest: a shell that runs one command each time the box is run */
@@ -49,7 +50,8 @@ int main(void)
 	struct machine *machine;
 	struct snap *snap_before_mistake;
 
-	box_init(shell_program);
+	box_init();
+	task_spawn(shell_program);
 	machine = box_mem();
 	box_run();	/* the shell starts, then stops to wait for a command */
 

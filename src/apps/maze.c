@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 #include <sands/box.h>
+#include <sands/task.h>
 
 static const char *maze[] = {
 	"#########",
@@ -29,7 +30,7 @@ struct robot {
 /* pauses the robot and hands control to the agent, which picks the next move */
 static char wait_for_next_move(struct robot *robot)
 {
-	box_yield();
+	task_yield();
 	return robot->next_move;
 }
 
@@ -117,7 +118,8 @@ int main(void)
 {
 	struct robot *robot;
 
-	box_init(robot_main);
+	box_init();
+	task_spawn(robot_main);
 	robot = box_mem();
 	box_run();
 	if (find_exit(robot))

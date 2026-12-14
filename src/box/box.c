@@ -24,8 +24,8 @@ struct snap {
 static char *box_memory;
 static size_t box_memory_size;
 
-/* box_init - creates the box; @guest starts on the first box_run() */
-void box_init(void (*guest)(void))
+/* box_init - creates an empty box; add programs to it with task_spawn() */
+void box_init(void)
 {
 	box_memory_size = task_area_size() + DATA_SIZE;
 	box_memory = mmap(NULL, box_memory_size, PROT_READ | PROT_WRITE,
@@ -34,7 +34,6 @@ void box_init(void (*guest)(void))
 		abort();
 
 	task_area_init(box_memory);
-	task_spawn(guest);
 }
 
 /* box_mem - returns the start of the guest's data */
@@ -47,12 +46,6 @@ void *box_mem(void)
 void box_run(void)
 {
 	task_run_round();
-}
-
-/* box_yield - called by the guest to pause itself */
-void box_yield(void)
-{
-	task_yield();
 }
 
 /* box_commit - saves the paused guest: every task and all the data */

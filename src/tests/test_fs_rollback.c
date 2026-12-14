@@ -6,6 +6,7 @@
 
 #include <sands/box.h>
 #include <sands/fs.h>
+#include <sands/task.h>
 
 /* the guest: writes a file, pauses, deletes the file, pauses */
 static void guest_program(void)
@@ -13,9 +14,9 @@ static void guest_program(void)
 	struct filesystem *fs = box_mem();
 
 	fs_write(fs, "notes.txt", "hello");
-	box_yield();
+	task_yield();
 	fs_remove(fs, "notes.txt");
-	box_yield();
+	task_yield();
 }
 
 /* prints what the host sees in the guest's file system */
@@ -34,7 +35,8 @@ int main(void)
 	struct filesystem *fs;
 	struct snap *snap_with_file;
 
-	box_init(guest_program);
+	box_init();
+	task_spawn(guest_program);
 	fs = box_mem();
 
 	box_run();

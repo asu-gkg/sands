@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include <sands/box.h>
+#include <sands/task.h>
 
 static void guest(void)
 {
@@ -16,7 +17,7 @@ static void guest(void)
 		++count_on_stack;
 		printf("  guest: count_in_mem=%d count_on_stack=%d\n",
 		       *count_in_mem, count_on_stack);
-		box_yield();
+		task_yield();
 	}
 }
 
@@ -24,7 +25,8 @@ int main(void)
 {
 	struct snap *snap;
 
-	box_init(guest);
+	box_init();
+	task_spawn(guest);
 	box_run();
 	box_run();
 
