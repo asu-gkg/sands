@@ -291,3 +291,9 @@ int fs_rename(int start, const char *old_path, const char *new_path)
 	inode_get(number)->parent = new_holder;
 	return 0;
 }
+
+/* fs_changed_at - when @number last changed, in nanoseconds since 1970 */
+long fs_changed_at(int number)
+{
+	return inode_get(number)->changed_at;
+}

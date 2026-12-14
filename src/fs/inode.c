@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include <time.h>
 
 #include "internal.h"
 
@@ -93,6 +94,15 @@ static int *block_number_place(struct inode *inode, size_t index, bool create)
 	return &numbers[index % NUMBERS_PER_BLOCK];
 }
 
+/* notes that the content of @inode changes now */
+static void note_change(struct inode *inode)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_REALTIME, &now);
+	inode->changed_at = now.tv_sec * 1000000000L + now.tv_nsec;
+}
+
 /* one step of reading or writing: the part that falls into a single block */
 struct piece {
 	size_t	block_index;	/* which of the file's blocks */
@@ -169,6 +179,7 @@ long inode_write(int number, const void *buffer, size_t count, size_t offset)
 
 	if (offset + done > inode->size)
 		inode->size = offset + done;
+	note_change(inode);
 	if (done == 0 && count > 0)
 		return -ENOSPC;
 	return done;
@@ -226,6 +237,7 @@ void inode_set_size(int number, size_t size)
 	if (blocks_kept <= DIRECT_BLOCK_COUNT + NUMBERS_PER_BLOCK)
 		free_number_blocks(inode);
 	inode->size = size;
+	note_change(inode);
 }
 
 /* inode_free - gives back the inode and every block it holds */

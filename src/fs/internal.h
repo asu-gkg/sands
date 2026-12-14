@@ -22,6 +22,8 @@ struct inode {
 	int	kind;		/* an fs_kind; FS_NOTHING if not in use */
 	int	parent;		/* for a directory: the directory it is in */
 	size_t	size;		/* how many bytes it holds */
+	/* when its content last changed, in nanoseconds since 1970 */
+	long	changed_at;
 	/* the blocks holding its first bytes; 0 where none was needed yet */
 	int	direct_blocks[DIRECT_BLOCK_COUNT];
 	/* a block holding the numbers of the blocks after those, or 0 */
