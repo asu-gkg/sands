@@ -3,77 +3,41 @@
  *
  * Usage, from the top directory of the project:
  *	build/run_host_program /usr/bin/busybox ls -l /bin
+ *	build/run_host_program --import DIRECTORY PROGRAM ARGUMENTS
  *
  * The program, the dynamic loader and the libraries it needs are copied
- * into the box first, at the paths they have on the machine. Which
- * libraries those are is found out by asking the machine's "ldd".
+ * into the box first, at the paths they have on the machine. Anything
+ * else the program needs to find must be named with --import.
  */
 
 #include <stdio.h>
 #include <string.h>
 
 #include <sands/box.h>
-#include <sands/fs.h>
-
-/* makes every directory on the way to @path in the box */
-static void make_directories_for(const char *path)
-{
-	char partial[512];
-	size_t i;
-
-	for (i = 1; path[i] != '\0' && i < sizeof(partial) - 1; i++) {
-		if (path[i] != '/')
-			continue;
-		memcpy(partial, path, i);
-		partial[i] = '\0';
-		fs_create_directory(FS_TOP, partial);
-	}
-}
-
-static void import_file(const char *path)
-{
-	make_directories_for(path);
-	if (box_import(path, path) < 0)
-		printf("could not import %s\n", path);
-}
-
-/* imports every file that "ldd @program" lists with a full path */
-static void import_libraries(const char *program)
-{
-	char command[600], line[600], *path, *end;
-	FILE *listing;
-
-	snprintf(command, sizeof(command), "ldd %s", program);
-	listing = popen(command, "r");
-	while (listing != NULL && fgets(line, sizeof(line), listing) != NULL) {
-		path = strchr(line, '/');
-		if (path == NULL)
-			continue;
-		end = strchr(path, ' ');
-		if (end != NULL)
-			*end = '\0';
-		import_file(path);
-	}
-	if (listing != NULL)
-		pclose(listing);
-}
+#include <sands/import.h>
 
 int main(int argument_count, char **arguments)
 {
 	const char *const *program_arguments;
+	int first = 1;
 
-	if (argument_count < 2) {
-		puts("usage: run_host_program PROGRAM [ARGUMENTS]");
+	box_init();
+	/* "--import PATH" copies one more file or directory tree in */
+	while (first + 1 < argument_count &&
+	       strcmp(arguments[first], "--import") == 0) {
+		import_at_same_path(arguments[first + 1]);
+		first = first + 2;
+	}
+	if (first >= argument_count) {
+		puts("usage: run_host_program [--import PATH]... PROGRAM ...");
 		return 1;
 	}
-	box_init();
-	import_file(arguments[1]);
-	import_libraries(arguments[1]);
+	import_program(arguments[first]);
 
-	program_arguments = (const char *const *)&arguments[1];
-	if (box_start_with(arguments[1], argument_count - 1,
+	program_arguments = (const char *const *)&arguments[first];
+	if (box_start_with(arguments[first], argument_count - first,
 			   program_arguments) < 0) {
-		printf("could not start %s\n", arguments[1]);
+		printf("could not start %s\n", arguments[first]);
 		return 1;
 	}
 	while (box_run())
