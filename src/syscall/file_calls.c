@@ -172,6 +172,8 @@ static void describe(int number, struct stat *description)
 	/* the kind, plus who may read, write and enter it */
 	if (fs_kind_of(number) == FS_DIRECTORY)
 		description->st_mode = S_IFDIR | 0755;
+	else if (fs_is_executable(number))
+		description->st_mode = S_IFREG | 0755;
 	else
 		description->st_mode = S_IFREG | 0644;
 }
@@ -342,6 +344,21 @@ long call_check_path(const char *path)
 
 	if (number < 0)
 		return number;
+	return 0;
+}
+
+/*
+ * chmod: of who may do what with the file at @path, the box keeps one
+ * thing only: whether the file may be run as a program.
+ */
+long call_set_mode(const char *path, unsigned int mode)
+{
+	int number = fs_lookup(process_current_directory(), path);
+
+	if (number < 0)
+		return number;
+	if (fs_kind_of(number) == FS_FILE)
+		fs_set_executable(number, (mode & S_IXUSR) != 0);
 	return 0;
 }
 

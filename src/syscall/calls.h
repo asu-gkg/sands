@@ -40,6 +40,7 @@ long call_make_pipe(int *descriptors, int flags);
 long call_poll(struct pollfd *asked, long count, int timeout);
 long call_read_at(int descriptor, void *buffer, size_t count, size_t offset);
 long call_check_path(const char *path);
+long call_set_mode(const char *path, unsigned int mode);
 long call_duplicate(int descriptor, int wanted);
 long call_duplicate_from(int descriptor, int lowest);
 long call_rename(const char *old_path, const char *new_path);

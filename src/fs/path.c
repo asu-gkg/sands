@@ -292,6 +292,17 @@ int fs_rename(int start, const char *old_path, const char *new_path)
 	return 0;
 }
 
+/* fs_is_executable - whether file @number may be run as a program */
+bool fs_is_executable(int number)
+{
+	return inode_get(number)->is_executable;
+}
+
+void fs_set_executable(int number, bool is_executable)
+{
+	inode_get(number)->is_executable = is_executable;
+}
+
 /* fs_changed_at - when @number last changed, in nanoseconds since 1970 */
 long fs_changed_at(int number)
 {

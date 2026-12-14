@@ -200,6 +200,12 @@ long calls_handle(long number, const long *arguments)
 	case SYS_faccessat:
 	case SYS_faccessat2:
 		return call_check_path((const char *)arguments[1]);
+	case SYS_chmod:
+		return call_set_mode((const char *)arguments[0], arguments[1]);
+	case SYS_fchmodat:
+		return call_set_mode((const char *)arguments[1], arguments[2]);
+	case SYS_fchmod:
+		return 0;	/* git does this to files it has just made */
 	case SYS_pipe:
 		return call_make_pipe((int *)arguments[0], 0);
 	case SYS_pipe2:
@@ -293,9 +299,6 @@ long calls_handle(long number, const long *arguments)
 	case SYS_mprotect:
 	case SYS_rt_sigaction:
 	case SYS_rt_sigprocmask:
-	case SYS_chmod:
-	case SYS_fchmod:
-	case SYS_fchmodat:
 	case SYS_chown:
 	case SYS_fchown:
 	case SYS_utimensat:

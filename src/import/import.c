@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -15,6 +16,16 @@
 
 #define PATH_SIZE	1024
 #define CHUNK_SIZE	(64 * 1024)
+
+/* whether the owner of the open host file may run it as a program */
+static bool host_file_is_executable(int host_file)
+{
+	struct stat description;
+
+	if (fstat(host_file, &description) < 0)
+		return false;
+	return (description.st_mode & S_IXUSR) != 0;
+}
 
 /* copies the content of one host file into a new file in the box */
 static int import_file(const char *host_path, const char *box_path)
@@ -35,6 +46,8 @@ static int import_file(const char *host_path, const char *box_path)
 			number = -ENOSPC;
 		offset = offset + length;
 	}
+	if (number >= 0)
+		fs_set_executable(number, host_file_is_executable(host_file));
 	close(host_file);
 	if (number < 0)
 		return number;
