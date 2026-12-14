@@ -119,6 +119,8 @@ static long handle_fcntl(int descriptor, int request, long argument)
 		return call_duplicate_from(descriptor, argument);
 	if (process_open_file(descriptor) == NULL)
 		return -EBADF;
+	if (request == F_GETFL)
+		return process_open_file(descriptor)->open_flags;
 	return 0;
 }
 
@@ -253,9 +255,23 @@ long calls_handle(long number, const long *arguments)
 	case SYS_mprotect:
 	case SYS_rt_sigaction:
 	case SYS_rt_sigprocmask:
+	case SYS_chmod:
+	case SYS_fchmod:
+	case SYS_fchmodat:
+	case SYS_chown:
+	case SYS_fchown:
+	case SYS_utimensat:
+	case SYS_fsync:
 		return 0;	/* nothing to do, and that is fine */
+	case SYS_umask:
+		return 022;	/* the usual setting for new files' permissions */
 	case SYS_socket:
 		return -EAFNOSUPPORT;	/* the box has no network */
+	case SYS_symlink:
+	case SYS_symlinkat:
+	case SYS_link:
+	case SYS_linkat:
+		return -EPERM;	/* "not allowed": the box has no links */
 	case SYS_readlink:
 	case SYS_readlinkat:
 		return -ENOENT;	/* "no such file": there are no files yet */

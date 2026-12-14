@@ -45,7 +45,7 @@ static bool is_device(const char *path, enum open_kind *kind)
 long call_open(const char *path, int flags)
 {
 	enum open_kind device;
-	int number;
+	int number, descriptor;
 
 	if (is_device(path, &device))
 		return process_open(device, 0, false);
@@ -62,7 +62,10 @@ long call_open(const char *path, int flags)
 		return -ENOTDIR;
 	if (flags & O_TRUNC)
 		fs_set_size(number, 0);	/* asked to start from an empty file */
-	return process_open(OPEN_FILE, number, (flags & O_APPEND) != 0);
+	descriptor = process_open(OPEN_FILE, number, (flags & O_APPEND) != 0);
+	if (descriptor >= 0)
+		process_open_file(descriptor)->open_flags = flags;
+	return descriptor;
 }
 
 /* close: gives the descriptor up */
@@ -157,6 +160,10 @@ static void describe(int number, struct stat *description)
 	description->st_nlink = 1;
 	description->st_size = fs_size_of(number);
 	description->st_blksize = MEMORY_PAGE_SIZE;
+	/* programs such as git compare this time to notice changed files */
+	description->st_mtim.tv_sec = fs_changed_at(number) / 1000000000L;
+	description->st_mtim.tv_nsec = fs_changed_at(number) % 1000000000L;
+	description->st_ctim = description->st_mtim;
 	/* the kind, plus who may read, write and enter it */
 	if (fs_kind_of(number) == FS_DIRECTORY)
 		description->st_mode = S_IFDIR | 0755;

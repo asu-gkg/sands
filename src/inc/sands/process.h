@@ -27,6 +27,12 @@ void process_init(void *state_memory);
  */
 void process_set_heap(void *start, void *limit);
 /*
+ * Fills with zeroes everything the last program used, from @space_start up
+ * to the end of its heap and all its mapped memory, so that the next
+ * program to be loaded finds the memory as a fresh one would.
+ */
+void process_clear_memory(void *space_start);
+/*
  * Moves the end of the heap to @wanted, if that lies between its start and
  * its limit. Returns where the heap ends afterwards. This is what the "brk"
  * system call does.
@@ -63,6 +69,7 @@ struct open_file {
 	int		holder_count;	/* its descriptors; 0 if unused */
 	enum open_kind	kind;
 	bool		appends;	/* every write goes to the end */
+	int		open_flags;	/* how it was opened: to read, to write */
 	/* the file's number, the pipe's number, or the terminal's descriptor */
 	int		number;
 	size_t		position;	/* of the next read or write */

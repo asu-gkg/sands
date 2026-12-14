@@ -171,6 +171,8 @@ int box_start_with(const char *path, int argument_count,
 
 	if (file_number < 0)
 		return -1;
+	/* the loader needs zeroes where an earlier program may have been */
+	process_clear_memory(space);
 	if (!loader_load(file_number, space, DATA_SIZE, &program))
 		return -1;
 	next = space + in_whole_pages(program.size);

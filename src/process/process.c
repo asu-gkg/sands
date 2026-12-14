@@ -4,6 +4,7 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 
 #include <sands/fs.h>
@@ -14,7 +15,8 @@
 struct process_state {
 	char	*heap_start;
 	char	*heap_end;	/* the heap is [heap_start, heap_end) */
-	char	*mapped_start;	/* mapped memory is [mapped_start, limit) */
+	char	*mapped_start;	/* mapped memory starts here ... */
+	char	*space_limit;	/* ... and ends here */
 	struct open_file open_files[PROCESS_MOST_OPEN_FILES];
 	/* for each descriptor: which open file it stands for, plus 1; or 0 */
 	int	descriptors[PROCESS_MOST_OPEN_FILES];
@@ -45,6 +47,7 @@ void process_set_heap(void *start, void *limit)
 	state->heap_start = start;
 	state->heap_end = start;
 	state->mapped_start = limit;
+	state->space_limit = limit;
 }
 
 /* process_move_heap_end - moves the end of the heap if @wanted is allowed */
@@ -96,6 +99,7 @@ int process_open(enum open_kind kind, int number, bool appends)
 		file->holder_count = 1;
 		file->kind = kind;
 		file->appends = appends;
+		file->open_flags = O_RDWR;
 		file->number = number;
 		file->position = 0;
 		state->descriptors[descriptor] = index + 1;
@@ -205,4 +209,16 @@ int process_duplicate_from(int descriptor, int lowest)
 	if (wanted < 0)
 		return wanted;
 	return process_duplicate(descriptor, wanted);
+}
+
+/* process_clear_memory - wipes what the last program left behind */
+void process_clear_memory(void *space_start)
+{
+	char *start = space_start;
+
+	if (state->space_limit == NULL)
+		return;		/* no program has been loaded yet */
+	memset(start, 0, state->heap_end - start);
+	memset(state->mapped_start, 0,
+	       state->space_limit - state->mapped_start);
 }
