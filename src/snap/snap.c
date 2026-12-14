@@ -139,6 +139,13 @@ struct snap *snap_take(void)
 	for (i = 0; i < snap->page_count; i++) {
 		page_number = snap->page_numbers[i];
 		snap->pages[i] = store_put(memory_page(page_number));
+		if (snap->pages[i] != NULL)
+			continue;
+
+		/* the store is full: undo, and leave the memory as it was */
+		snap->page_count = i;
+		unhold(snap);
+		return NULL;
 	}
 
 	/* the memory now equals this snapshot, with nothing written since */

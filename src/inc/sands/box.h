@@ -11,6 +11,7 @@ struct snap;	/* a saved copy of the box: every thread and all the data */
 void box_init(void);
 void *box_mem(void);
 void box_run(void);
+/* returns NULL, and changes nothing, if the storage limit does not allow it */
 struct snap *box_commit(void);
 void box_checkout(struct snap *snap);
 /* says the caller no longer needs @snap; it is freed once nothing else does */
@@ -22,3 +23,5 @@ size_t box_size(void);
 size_t box_snap_size(const struct snap *snap);
 /* how many bytes all the snapshots not yet freed store together */
 size_t box_stored_size(void);
+/* sets the most bytes the snapshots may store; 0, the default, is no limit */
+void box_set_storage_limit(size_t bytes);

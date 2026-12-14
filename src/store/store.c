@@ -23,6 +23,7 @@ struct stored_page {
 
 static struct stored_page *buckets[BUCKET_COUNT];
 static size_t stored_size;
+static size_t size_limit;	/* 0 means no limit */
 
 /* returns a number that is the same for equal contents (the FNV-1a hash) */
 static uint64_t hash_content(const void *content)
@@ -59,6 +60,9 @@ struct stored_page *store_put(const void *content)
 	struct stored_page *page = find_stored_page(content, hash);
 
 	if (page == NULL) {
+		if (size_limit != 0 &&
+		    stored_size + MEMORY_PAGE_SIZE > size_limit)
+			return NULL;
 		page = malloc(sizeof(*page));
 		page->content_hash = hash;
 		page->holder_count = 0;
@@ -111,4 +115,10 @@ const char *store_content(const struct stored_page *page)
 size_t store_size(void)
 {
 	return stored_size;
+}
+
+/* store_set_limit - sets the most bytes the store may hold; 0 for no limit */
+void store_set_limit(size_t bytes)
+{
+	size_limit = bytes;
 }

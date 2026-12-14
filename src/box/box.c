@@ -9,6 +9,7 @@
 #include <sands/box.h>
 #include <sands/memory.h>
 #include <sands/snap.h>
+#include <sands/store.h>
 #include <sands/thread.h>
 
 #define DATA_SIZE	(128 * 1024)
@@ -68,4 +69,10 @@ size_t box_snap_size(const struct snap *snap)
 size_t box_stored_size(void)
 {
 	return snap_total_stored_size();
+}
+
+/* box_set_storage_limit - sets the most bytes the snapshots may store */
+void box_set_storage_limit(size_t bytes)
+{
+	store_set_limit(bytes);
 }

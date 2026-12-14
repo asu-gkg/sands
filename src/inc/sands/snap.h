@@ -23,7 +23,10 @@
 
 struct snap;
 
-/* takes a snapshot of the memory as it is now */
+/*
+ * Takes a snapshot of the memory as it is now. Returns NULL, and changes
+ * nothing, if the store has no room for it.
+ */
 struct snap *snap_take(void);
 /* makes the memory what it was when @target was taken */
 void snap_restore(struct snap *target);

@@ -15,7 +15,10 @@
 
 struct stored_page;
 
-/* keeps the MEMORY_PAGE_SIZE bytes at @content and returns the stored page */
+/*
+ * Keeps the MEMORY_PAGE_SIZE bytes at @content and returns the stored page.
+ * Returns NULL if that would take the store over its limit.
+ */
 struct stored_page *store_put(const void *content);
 /* gives back one hold on @page; it is freed when no hold is left */
 void store_drop(struct stored_page *page);
@@ -23,3 +26,5 @@ void store_drop(struct stored_page *page);
 const char *store_content(const struct stored_page *page);
 /* how many bytes the store holds now */
 size_t store_size(void);
+/* sets the most bytes the store may hold; 0, the default, means no limit */
+void store_set_limit(size_t bytes);
