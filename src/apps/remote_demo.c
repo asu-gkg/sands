@@ -30,8 +30,7 @@ static int start(int depot)
 	box_run();
 	snap = box_commit();
 	sent = box_push(depot, "counted-to-3", snap);
-	printf("start: uploaded the snapshot, %ld pages were new to the depot\n",
-	       sent);
+	printf("start: uploaded the snapshot, %ld pages were new\n", sent);
 	return 0;
 }
 
