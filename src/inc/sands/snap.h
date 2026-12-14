@@ -7,6 +7,10 @@
  * page that none of them stores was still all zeroes.
  *
  * Taking a snapshot right after restoring an older one starts a new branch.
+ *
+ * A snapshot is kept for as long as something needs it: the caller who took
+ * it, a snapshot that has it as parent, or the memory currently equal to it.
+ * When nothing needs it any more, its pages are freed.
  */
 
 #pragma once
@@ -19,5 +23,10 @@ struct snap;
 struct snap *snap_take(void);
 /* makes the memory what it was when @target was taken */
 void snap_restore(struct snap *target);
+/* says the caller no longer needs @snap and will not use it again */
+void snap_release(struct snap *snap);
+
 /* how many bytes of page content @snap stores itself, without its parents */
 size_t snap_stored_size(const struct snap *snap);
+/* how many bytes of page content all the snapshots still kept store */
+size_t snap_total_stored_size(void);

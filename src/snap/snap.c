@@ -11,6 +11,7 @@
 
 struct snap {
 	struct snap	*parent;	/* the snapshot taken before this one */
+	int		holder_count;	/* how many things still need it */
 	size_t		page_count;	/* how many pages this one stores */
 	size_t		*page_numbers;	/* which pages they are */
 	char		*page_contents;	/* their contents, one after another */
@@ -18,6 +19,43 @@ struct snap {
 
 /* the snapshot the memory was last equal to; NULL before the first one */
 static struct snap *current_snap;
+/* the bytes of page content stored by all the snapshots not yet freed */
+static size_t total_stored_size;
+
+/* records that one more thing needs @snap */
+static void hold(struct snap *snap)
+{
+	if (snap != NULL)
+		snap->holder_count = snap->holder_count + 1;
+}
+
+/* records that one thing stopped needing @snap; frees it if none is left */
+static void unhold(struct snap *snap)
+{
+	struct snap *parent;
+
+	while (snap != NULL) {
+		snap->holder_count = snap->holder_count - 1;
+		if (snap->holder_count > 0)
+			return;
+
+		/* nothing needs it: free it, so it stops needing its parent */
+		parent = snap->parent;
+		total_stored_size = total_stored_size - snap_stored_size(snap);
+		free(snap->page_numbers);
+		free(snap->page_contents);
+		free(snap);
+		snap = parent;
+	}
+}
+
+/* makes @snap the snapshot that the memory is equal to */
+static void set_current_snap(struct snap *snap)
+{
+	hold(snap);
+	unhold(current_snap);
+	current_snap = snap;
+}
 
 /* returns where @snap keeps the content of the @index-th page it stores */
 static char *stored_page(const struct snap *snap, size_t index)
@@ -33,6 +71,9 @@ struct snap *snap_take(void)
 	size_t i;
 
 	snap->parent = current_snap;
+	hold(snap->parent);
+	snap->holder_count = 0;
+	hold(snap);	/* for the caller, until snap_release() */
 	snap->page_numbers = malloc(memory_page_count() * sizeof(size_t));
 	snap->page_count = memory_list_dirty_pages(snap->page_numbers);
 	snap->page_contents = malloc(snap->page_count * MEMORY_PAGE_SIZE);
@@ -43,10 +84,24 @@ struct snap *snap_take(void)
 		       MEMORY_PAGE_SIZE);
 	}
 
+	total_stored_size = total_stored_size + snap_stored_size(snap);
+
 	/* the memory now equals this snapshot, with nothing written since */
-	current_snap = snap;
+	set_current_snap(snap);
 	memory_clear_dirty();
 	return snap;
+}
+
+/* snap_release - the caller no longer needs @snap */
+void snap_release(struct snap *snap)
+{
+	unhold(snap);
+}
+
+/* snap_total_stored_size - bytes stored by all the snapshots still kept */
+size_t snap_total_stored_size(void)
+{
+	return total_stored_size;
 }
 
 /* snap_stored_size - how many bytes of page content @snap stores itself */
@@ -152,6 +207,6 @@ void snap_restore(struct snap *target)
 	free(may_differ);
 
 	/* the memory now equals @target, with nothing written since */
-	current_snap = target;
+	set_current_snap(target);
 	memory_clear_dirty();
 }
