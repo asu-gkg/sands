@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <sands/memory.h>
+#include <sands/shared.h>
 #include <sands/snap.h>
 #include <sands/store.h>
 
@@ -50,9 +51,9 @@ static void unhold(struct snap *snap)
 		/* nothing needs it: free it, so it stops needing its parent */
 		parent = snap->parent;
 		drop_pages(snap);
-		free(snap->page_numbers);
-		free(snap->pages);
-		free(snap);
+		shared_free(snap->page_numbers);
+		shared_free(snap->pages);
+		shared_free(snap);
 		snap = parent;
 	}
 }
@@ -69,6 +70,23 @@ static bool stores_page(const struct snap *snap, size_t page_number)
 	return false;
 }
 
+/* gives @snap room to list @most_pages pages, keeping the ones it lists now */
+static void grow_page_lists(struct snap *snap, size_t most_pages)
+{
+	size_t numbers_size = snap->page_count * sizeof(size_t);
+	size_t pages_size = snap->page_count * sizeof(struct stored_page *);
+	size_t *page_numbers = shared_alloc(most_pages * sizeof(size_t));
+	struct stored_page **pages =
+		shared_alloc(most_pages * sizeof(struct stored_page *));
+
+	memcpy(page_numbers, snap->page_numbers, numbers_size);
+	memcpy(pages, snap->pages, pages_size);
+	shared_free(snap->page_numbers);
+	shared_free(snap->pages);
+	snap->page_numbers = page_numbers;
+	snap->pages = pages;
+}
+
 /*
  * Folds the parent of @snap into @snap, and frees the parent. This is only
  * right when @snap is the one thing that still needs the parent.
@@ -79,10 +97,7 @@ static void absorb_parent(struct snap *snap)
 	size_t most_pages = snap->page_count + parent->page_count;
 	size_t i;
 
-	snap->page_numbers = realloc(snap->page_numbers,
-				     most_pages * sizeof(size_t));
-	snap->pages = realloc(snap->pages,
-			      most_pages * sizeof(struct stored_page *));
+	grow_page_lists(snap, most_pages);
 
 	for (i = 0; i < parent->page_count; i++) {
 		if (stores_page(snap, parent->page_numbers[i])) {
@@ -97,9 +112,9 @@ static void absorb_parent(struct snap *snap)
 
 	/* @snap takes over the parent's hold on the grandparent */
 	snap->parent = parent->parent;
-	free(parent->page_numbers);
-	free(parent->pages);
-	free(parent);
+	shared_free(parent->page_numbers);
+	shared_free(parent->pages);
+	shared_free(parent);
 }
 
 /* shortens the chain from @snap upwards by folding away unneeded parents */
@@ -124,17 +139,20 @@ static void set_current_snap(struct snap *snap)
 /* snap_take - stores the pages written since the current snapshot */
 struct snap *snap_take(void)
 {
-	struct snap *snap = malloc(sizeof(*snap));
+	size_t *dirty_pages = malloc(memory_page_count() * sizeof(size_t));
+	size_t dirty_count = memory_list_dirty_pages(dirty_pages);
+	struct snap *snap = shared_alloc(sizeof(*snap));
 	size_t page_number;
 	size_t i;
 
 	snap->parent = current_snap;
 	hold(snap->parent);
-	snap->holder_count = 0;
 	hold(snap);	/* for the caller, until snap_release() */
-	snap->page_numbers = malloc(memory_page_count() * sizeof(size_t));
-	snap->page_count = memory_list_dirty_pages(snap->page_numbers);
-	snap->pages = malloc(snap->page_count * sizeof(struct stored_page *));
+	snap->page_count = dirty_count;
+	snap->page_numbers = shared_alloc(dirty_count * sizeof(size_t));
+	snap->pages = shared_alloc(dirty_count * sizeof(struct stored_page *));
+	memcpy(snap->page_numbers, dirty_pages, dirty_count * sizeof(size_t));
+	free(dirty_pages);
 
 	for (i = 0; i < snap->page_count; i++) {
 		page_number = snap->page_numbers[i];
