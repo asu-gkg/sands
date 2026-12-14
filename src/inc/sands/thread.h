@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 /* the most threads one box can hold at the same time */
@@ -68,6 +69,11 @@ void thread_restart_at(void *entry, const unsigned long *startup_words,
 		       size_t word_count);
 /* pauses the calling thread so that the others can have their turn */
 void thread_yield(void);
+/*
+ * The same, for a thread that looked for something, did not find it, and
+ * can do nothing until some other thread brings it.
+ */
+void thread_yield_waiting(void);
 /* ends the calling thread; returning from its function does the same */
 void thread_exit(void);
 
@@ -98,3 +104,9 @@ size_t thread_area_size(void);
 void thread_area_init(void *memory);
 /* gives every thread one turn; returns how many threads had one */
 int thread_run_round(void);
+/*
+ * True if threads remain but the last round got none of them any further:
+ * each one is asleep or used its turn only for thread_yield_waiting().
+ * Nothing inside the box can change that any more.
+ */
+bool thread_round_was_idle(void);

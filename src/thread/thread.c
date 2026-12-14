@@ -54,6 +54,9 @@ struct thread_area {
 static struct thread_area *area;
 /* where the host's stack ends while a thread runs; not part of the box */
 static void *host_stack_pointer;
+/* for thread_round_was_idle(); the host's own notes, not part of the box */
+static bool turn_only_waited;
+static bool round_got_further;
 
 size_t thread_area_size(void)
 {
@@ -72,11 +75,13 @@ int thread_run_round(void)
 	int turn_count = 0;
 	int thread_id;
 
+	round_got_further = false;
 	for (thread_id = 0; thread_id < THREAD_MAX; thread_id++) {
 		thread = &area->threads[thread_id];
 		if (thread->state != THREAD_RUNNABLE)
 			continue;
 		area->running_thread = thread_id;
+		turn_only_waited = false;
 		if (thread->has_registers) {
 			thread->has_registers = false;
 			switch_to_registers(&host_stack_pointer,
@@ -87,8 +92,31 @@ int thread_run_round(void)
 				      thread->stack_pointer);
 		}
 		turn_count = turn_count + 1;
+		if (!turn_only_waited)
+			round_got_further = true;
 	}
 	return turn_count;
+}
+
+/* thread_round_was_idle - threads remain, but the last round moved none */
+bool thread_round_was_idle(void)
+{
+	int thread_id;
+
+	if (round_got_further)
+		return false;
+	for (thread_id = 0; thread_id < THREAD_MAX; thread_id++) {
+		if (area->threads[thread_id].state != THREAD_UNUSED)
+			return true;
+	}
+	return false;
+}
+
+/* thread_yield_waiting - a yield by a thread that found nothing to do */
+void thread_yield_waiting(void)
+{
+	turn_only_waited = true;
+	thread_yield();
 }
 
 /* thread_yield - pauses the caller on its own stack and resumes the host */
