@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/futex.h>
 #include <poll.h>
 #include <asm/prctl.h>
 #include <stdio.h>
@@ -93,6 +94,22 @@ static long handle_poll(struct pollfd *asked, long count)
 	for (i = 0; i < count; i++)
 		asked[i].revents = asked[i].events & (POLLIN | POLLOUT);
 	return count;
+}
+
+/*
+ * futex: how threads of one program wait for each other. A program in the
+ * box has a single thread, so there is never anyone to wake, and waiting
+ * could never end: we say "the value changed, look again" instead.
+ */
+static long handle_futex(int request)
+{
+	int what = request & FUTEX_CMD_MASK;
+
+	if (what == FUTEX_WAKE)
+		return 0;	/* nobody was waiting */
+	if (what == FUTEX_WAIT || what == FUTEX_WAIT_BITSET)
+		return -EAGAIN;
+	return -ENOSYS;
 }
 
 /* fcntl: of its many requests we do the duplications; the rest do nothing */
@@ -213,6 +230,10 @@ long calls_handle(long number, const long *arguments)
 	case SYS_munmap:
 		process_unmap_memory((void *)arguments[0], arguments[1]);
 		return 0;
+	case SYS_mremap:
+		return -ENOMEM;	/* cannot be grown in place; programs cope */
+	case SYS_futex:
+		return handle_futex(arguments[1]);
 	case SYS_arch_prctl:
 		return handle_arch_prctl(arguments[0], arguments[1]);
 	case SYS_set_tid_address:
@@ -235,6 +256,7 @@ long calls_handle(long number, const long *arguments)
 		return 0;	/* nothing to do, and that is fine */
 	case SYS_socket:
 		return -EAFNOSUPPORT;	/* the box has no network */
+	case SYS_readlink:
 	case SYS_readlinkat:
 		return -ENOENT;	/* "no such file": there are no files yet */
 	case SYS_rseq:
