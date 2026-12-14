@@ -48,20 +48,24 @@ enum fs_kind {
 /* sets up an empty file system in the @size bytes at @area (all zeroes) */
 void fs_init(void *area, size_t size);
 
+/* the number of the top directory, "/" */
+#define FS_TOP	1
+
 /*
- * Paths look like "/notes/todo.txt" and always start from the top directory,
- * "/". The functions below return a negative error number when they fail,
- * for example -ENOENT if there is no such file.
+ * A path such as "/notes/todo.txt" starts from the top directory. A path
+ * that does not begin with "/", such as "todo.txt", starts from the
+ * directory @start. The functions below return a negative error number
+ * when they fail, for example -ENOENT if there is no such file.
  */
 
 /* returns the number of the file or directory at @path */
-int fs_lookup(const char *path);
+int fs_lookup(int start, const char *path);
 /* makes a new, empty file at @path and returns its number */
-int fs_create_file(const char *path);
+int fs_create_file(int start, const char *path);
 /* makes a new, empty directory at @path and returns its number */
-int fs_create_directory(const char *path);
+int fs_create_directory(int start, const char *path);
 /* removes the file, or the empty directory, at @path; returns 0 */
-int fs_delete(const char *path);
+int fs_delete(int start, const char *path);
 
 /* whether @number is a file, a directory, or nothing */
 enum fs_kind fs_kind_of(int number);

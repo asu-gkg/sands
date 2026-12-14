@@ -14,7 +14,7 @@ static void list(const char *path)
 {
 	char name[FS_NAME_SIZE];
 	size_t position = 0;
-	int directory = fs_lookup(path);
+	int directory = fs_lookup(FS_TOP, path);
 
 	printf("%-10s holds:", path);
 	while (fs_next_entry(directory, &position, name) > 0)
@@ -30,13 +30,13 @@ int main(void)
 	int notes, big;
 
 	box_init();
-	fs_create_directory("/project");
-	notes = fs_create_file("/project/notes.txt");
+	fs_create_directory(FS_TOP, "/project");
+	notes = fs_create_file(FS_TOP, "/project/notes.txt");
 	fs_write_at(notes, "fix the parser", 14, 0);
 
 	/* a file much longer than one block */
 	memset(long_text, 'x', sizeof(long_text));
-	big = fs_create_file("/project/big.bin");
+	big = fs_create_file(FS_TOP, "/project/big.bin");
 	fs_write_at(big, long_text, sizeof(long_text), 0);
 	fs_read_at(big, read_back, sizeof(read_back), 0);
 	if (memcmp(long_text, read_back, sizeof(long_text)) == 0)
@@ -46,16 +46,16 @@ int main(void)
 	list("/project");
 
 	snap = box_commit();
-	fs_delete("/project/big.bin");
-	fs_delete("/project/notes.txt");
+	fs_delete(FS_TOP, "/project/big.bin");
+	fs_delete(FS_TOP, "/project/notes.txt");
 	printf("after deleting both: lookup of notes.txt gives %d\n",
-	       fs_lookup("/project/notes.txt"));
+	       fs_lookup(FS_TOP, "/project/notes.txt"));
 	list("/project");
 
 	box_checkout(snap);
 	puts("after checkout:");
 	list("/project");
 	printf("deleting a directory that is not empty gives %d\n",
-	       fs_delete("/project"));
+	       fs_delete(FS_TOP, "/project"));
 	return 0;
 }

@@ -15,7 +15,7 @@
 /* what the host itself sees in the box's file system */
 static void show_host_view(const char *when)
 {
-	int number = fs_lookup(PATH);
+	int number = fs_lookup(FS_TOP, PATH);
 
 	if (number < 0)
 		printf("host, %s: %s does not exist\n", when, PATH);

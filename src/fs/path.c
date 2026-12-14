@@ -10,9 +10,6 @@
 
 #include "internal.h"
 
-/* the top directory always has this number */
-#define TOP_DIRECTORY	1
-
 /* fs_init - sets up an empty file system: the inode table, then the blocks */
 void fs_init(void *area, size_t size)
 {
@@ -24,7 +21,7 @@ void fs_init(void *area, size_t size)
 	inode_table_init(area);
 	blocks_init((char *)area + table_size, size - table_size);
 
-	/* the first inode handed out is number 1: the top directory */
+	/* the first inode handed out is number 1, FS_TOP: the top directory */
 	top = inode_alloc(FS_DIRECTORY);
 	inode_get(top)->parent = top;
 }
@@ -67,11 +64,19 @@ static int step_into(int directory, const char *name)
 	return dir_find(directory, name);
 }
 
+/* returns the directory a walk along @path begins in */
+static int first_directory(int start, const char *path)
+{
+	if (path[0] == '/')
+		return FS_TOP;
+	return start;
+}
+
 /* fs_lookup - returns the number of the file or directory at @path */
-int fs_lookup(const char *path)
+int fs_lookup(int start, const char *path)
 {
 	char name[FS_NAME_SIZE];
-	int number = TOP_DIRECTORY;
+	int number = first_directory(start, path);
 	int found;
 
 	for (;;) {
@@ -90,10 +95,10 @@ int fs_lookup(const char *path)
  * Finds the directory that holds the last name of @path, and copies that
  * last name to @last_name. Returns the directory's number.
  */
-static int lookup_holder(const char *path, char *last_name)
+static int lookup_holder(int start, const char *path, char *last_name)
 {
 	char name[FS_NAME_SIZE];
-	int directory = TOP_DIRECTORY;
+	int directory = first_directory(start, path);
 	int found = next_name(&path, last_name);
 
 	if (found < 0)
@@ -119,10 +124,10 @@ static int lookup_holder(const char *path, char *last_name)
 }
 
 /* makes a new, empty file or directory at @path and returns its number */
-static int create(const char *path, int kind)
+static int create(int start, const char *path, int kind)
 {
 	char name[FS_NAME_SIZE];
-	int holder = lookup_holder(path, name);
+	int holder = lookup_holder(start, path, name);
 	int number;
 
 	if (holder < 0)
@@ -138,22 +143,22 @@ static int create(const char *path, int kind)
 	return number;
 }
 
-int fs_create_file(const char *path)
+int fs_create_file(int start, const char *path)
 {
-	return create(path, FS_FILE);
+	return create(start, path, FS_FILE);
 }
 
-int fs_create_directory(const char *path)
+int fs_create_directory(int start, const char *path)
 {
-	return create(path, FS_DIRECTORY);
+	return create(start, path, FS_DIRECTORY);
 }
 
 /* fs_delete - removes the file, or the empty directory, at @path */
-int fs_delete(const char *path)
+int fs_delete(int start, const char *path)
 {
 	char name[FS_NAME_SIZE];
 	size_t position = 0;
-	int holder = lookup_holder(path, name);
+	int holder = lookup_holder(start, path, name);
 	int number;
 
 	if (holder < 0)
