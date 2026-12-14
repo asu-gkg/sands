@@ -16,6 +16,7 @@
 
 #include <sands/fs.h>
 #include <sands/memory.h>
+#include <sands/pipe.h>
 #include <sands/process.h>
 
 #include "calls.h"
@@ -36,7 +37,7 @@ long call_open(const char *path, int flags)
 		return -ENOTDIR;
 	if (flags & O_TRUNC)
 		fs_set_size(number, 0);	/* asked to start from an empty file */
-	return process_open(number, (flags & O_APPEND) != 0);
+	return process_open(OPEN_FILE, number, (flags & O_APPEND) != 0);
 }
 
 /* close: gives the descriptor up */
@@ -53,8 +54,12 @@ long call_read(int descriptor, void *buffer, size_t count)
 
 	if (file == NULL)
 		return -EBADF;
-	if (file->is_terminal)
-		return read(descriptor, buffer, count);
+	if (file->kind == OPEN_TERMINAL)
+		return read(file->number, buffer, count);
+	if (file->kind == OPEN_PIPE_READER)
+		return pipe_read(file->number, buffer, count);
+	if (file->kind == OPEN_PIPE_WRITER)
+		return -EBADF;
 
 	done = fs_read_at(file->number, buffer, count, file->position);
 	if (done > 0)
@@ -70,11 +75,15 @@ long call_write(int descriptor, const void *buffer, size_t count)
 
 	if (file == NULL)
 		return -EBADF;
-	if (file->is_terminal) {
+	if (file->kind == OPEN_TERMINAL) {
 		/* first print what we ourselves hold back, to keep the order */
 		fflush(NULL);
-		return write(descriptor, buffer, count);
+		return write(file->number, buffer, count);
 	}
+	if (file->kind == OPEN_PIPE_WRITER)
+		return pipe_write(file->number, buffer, count);
+	if (file->kind == OPEN_PIPE_READER)
+		return -EBADF;
 
 	if (file->appends)
 		file->position = fs_size_of(file->number);
@@ -92,8 +101,8 @@ long call_seek(int descriptor, long offset, int from)
 
 	if (file == NULL)
 		return -EBADF;
-	if (file->is_terminal)
-		return -ESPIPE;		/* "a terminal has no positions" */
+	if (file->kind != OPEN_FILE)
+		return -ESPIPE;		/* "that has no positions" */
 
 	if (from == SEEK_SET)
 		position = offset;
@@ -131,9 +140,15 @@ long call_describe_open(int descriptor, struct stat *description)
 
 	if (file == NULL)
 		return -EBADF;
-	if (file->is_terminal) {
-		if (fstat(descriptor, description) != 0)
+	if (file->kind == OPEN_TERMINAL) {
+		if (fstat(file->number, description) != 0)
 			return -errno;
+		return 0;
+	}
+	if (file->kind != OPEN_FILE) {
+		/* a pipe: all a program needs to know is that it is one */
+		memset(description, 0, sizeof(*description));
+		description->st_mode = S_IFIFO | 0600;
 		return 0;
 	}
 	describe(file->number, description);
@@ -209,7 +224,7 @@ long call_list_directory(int descriptor, char *buffer, size_t size)
 	size_t position, record_size;
 	int number;
 
-	if (file == NULL || file->is_terminal)
+	if (file == NULL || file->kind != OPEN_FILE)
 		return -EBADF;
 	for (;;) {
 		position = file->position;

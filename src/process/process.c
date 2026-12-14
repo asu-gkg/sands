@@ -8,6 +8,7 @@
 
 #include <sands/fs.h>
 #include <sands/memory.h>
+#include <sands/pipe.h>
 #include <sands/process.h>
 
 struct process_state {
@@ -15,6 +16,8 @@ struct process_state {
 	char	*heap_end;	/* the heap is [heap_start, heap_end) */
 	char	*mapped_start;	/* mapped memory is [mapped_start, limit) */
 	struct open_file open_files[PROCESS_MOST_OPEN_FILES];
+	/* for each descriptor: which open file it stands for, plus 1; or 0 */
+	int	descriptors[PROCESS_MOST_OPEN_FILES];
 	int	current_directory;	/* where relative paths start from */
 };
 
@@ -32,10 +35,8 @@ void process_init(void *state_memory)
 	state = state_memory;
 	state->current_directory = FS_TOP;
 	/* a program starts with the terminal open as descriptors 0, 1, 2 */
-	for (descriptor = 0; descriptor <= 2; descriptor++) {
-		state->open_files[descriptor].in_use = true;
-		state->open_files[descriptor].is_terminal = true;
-	}
+	for (descriptor = 0; descriptor <= 2; descriptor++)
+		process_open(OPEN_TERMINAL, descriptor, false);
 }
 
 /* process_set_heap - the heap starts empty at @start, may grow to @limit */
@@ -61,24 +62,41 @@ void *process_move_heap_end(void *wanted)
 	return state->heap_end;
 }
 
-/* process_open - opens file @number under the lowest free descriptor */
-int process_open(int number, bool appends)
+/* returns the lowest descriptor that is not open, or -EMFILE */
+static int find_free_descriptor(void)
 {
-	struct open_file *file;
 	int descriptor;
 
 	for (descriptor = 0; descriptor < PROCESS_MOST_OPEN_FILES;
 	     descriptor++) {
-		file = &state->open_files[descriptor];
-		if (file->in_use)
-			continue;
-		memset(file, 0, sizeof(*file));
-		file->in_use = true;
-		file->appends = appends;
-		file->number = number;
-		return descriptor;
+		if (state->descriptors[descriptor] == 0)
+			return descriptor;
 	}
 	return -EMFILE;		/* "too many open files" */
+}
+
+/* process_open - opens something new under the lowest free descriptor */
+int process_open(enum open_kind kind, int number, bool appends)
+{
+	struct open_file *file;
+	int descriptor = find_free_descriptor();
+	int index;
+
+	if (descriptor < 0)
+		return descriptor;
+	for (index = 0; index < PROCESS_MOST_OPEN_FILES; index++) {
+		file = &state->open_files[index];
+		if (file->holder_count > 0)
+			continue;
+		file->holder_count = 1;
+		file->kind = kind;
+		file->appends = appends;
+		file->number = number;
+		file->position = 0;
+		state->descriptors[descriptor] = index + 1;
+		return descriptor;
+	}
+	return -EMFILE;
 }
 
 /* process_open_file - the open file behind @descriptor, or NULL */
@@ -86,9 +104,9 @@ struct open_file *process_open_file(int descriptor)
 {
 	if (descriptor < 0 || descriptor >= PROCESS_MOST_OPEN_FILES)
 		return NULL;
-	if (!state->open_files[descriptor].in_use)
+	if (state->descriptors[descriptor] == 0)
 		return NULL;
-	return &state->open_files[descriptor];
+	return &state->open_files[state->descriptors[descriptor] - 1];
 }
 
 /* process_close - closes @descriptor */
@@ -98,7 +116,16 @@ int process_close(int descriptor)
 
 	if (file == NULL)
 		return -EBADF;		/* "that is not an open file" */
-	file->in_use = false;
+	state->descriptors[descriptor] = 0;
+	file->holder_count = file->holder_count - 1;
+	if (file->holder_count > 0)
+		return 0;
+
+	/* that was its last descriptor: a pipe must know its end is gone */
+	if (file->kind == OPEN_PIPE_READER)
+		pipe_drop_reader(file->number);
+	if (file->kind == OPEN_PIPE_WRITER)
+		pipe_drop_writer(file->number);
 	return 0;
 }
 

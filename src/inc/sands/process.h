@@ -45,21 +45,33 @@ void process_unmap_memory(void *start, size_t size);
 /* how many files a program can have open at once */
 #define PROCESS_MOST_OPEN_FILES	64
 
-struct open_file {
-	bool	in_use;
-	bool	is_terminal;	/* descriptors 0, 1 and 2: the real terminal */
-	bool	appends;	/* every write goes to the end of the file */
-	int	number;		/* the file system's number for the file */
-	size_t	position;	/* where the next read or write takes place */
+/* the things a descriptor can stand for */
+enum open_kind {
+	OPEN_FILE,		/* a file of the box's file system */
+	OPEN_TERMINAL,		/* the real terminal */
+	OPEN_PIPE_READER,	/* the reading end of a pipe */
+	OPEN_PIPE_WRITER,	/* the writing end of a pipe */
 };
 
-/* opens file @number; returns the new descriptor, or -EMFILE if none is free */
-int process_open(int number, bool appends);
+/*
+ * An open file. Several descriptors can stand for the same one, after a
+ * duplication; they then share its position.
+ */
+struct open_file {
+	int		holder_count;	/* its descriptors; 0 if unused */
+	enum open_kind	kind;
+	bool		appends;	/* every write goes to the end */
+	/* the file's number, the pipe's number, or the terminal's descriptor */
+	int		number;
+	size_t		position;	/* of the next read or write */
+};
+
+/* opens something new; returns its descriptor, or -EMFILE if none is free */
+int process_open(enum open_kind kind, int number, bool appends);
 /* returns the open file behind @descriptor, or NULL if it is not open */
 struct open_file *process_open_file(int descriptor);
 /* closes @descriptor; returns 0, or -EBADF if it was not open */
 int process_close(int descriptor);
-
 /* the directory that the program's relative paths start from */
 int process_current_directory(void);
 void process_set_current_directory(int number);
