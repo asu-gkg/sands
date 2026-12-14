@@ -97,7 +97,7 @@ void syscall_init(void)
 		.sa_flags = SA_SIGINFO | SA_NODEFER,
 	};
 
-	/* set SANDS_TRACE in the environment to see every call a program makes */
+	/* set SANDS_TRACE in the environment to see every call made */
 	tracing = getenv("SANDS_TRACE") != NULL;
 	host_fs_base = read_fs_register();
 	if (sigaction(SIGSYS, &action, NULL) != 0)
