@@ -150,10 +150,40 @@ int box_start_with(const char *path, int argument_count,
 	return thread;
 }
 
+/* set by box_run() when the guest needs something that sands cannot do */
+static bool gave_up;
+
+/*
+ * A fork child borrows its parent's memory, so the parent cannot run until
+ * the child starts a program or ends. If the child waits for the parent
+ * instead, neither can ever go on: says so, loudly.
+ */
+static bool stuck_on_fork(void)
+{
+	int child = process_unfinished_fork();
+
+	if (!thread_round_was_idle() || child == 0)
+		return false;
+	fprintf(stderr, "sands: not supported: process %d was made by fork "
+		"and waits for its parent,\n"
+		"sands: but the parent cannot run before the child starts "
+		"a program or ends.\n"
+		"sands: the box has stopped.\n", child);
+	return true;
+}
+
 /* box_run - gives every thread in the box one turn */
 bool box_run(void)
 {
-	return thread_run_round() > 0;
+	int turn_count = thread_run_round();
+
+	gave_up = stuck_on_fork();
+	return turn_count > 0 && !gave_up;
+}
+
+bool box_gave_up(void)
+{
+	return gave_up;
 }
 
 /* box_commit - saves the paused guest: every thread and all the data */

@@ -33,8 +33,18 @@ int box_start_with(const char *box_path, int argument_count,
 		   const char *const *arguments);
 /* imports the executable at @host_path as /program, then starts it */
 int box_load(const char *host_path);
-/* gives every thread one turn; returns false if there was no thread left */
+/*
+ * Gives every thread one turn. Returns false if there was no thread left,
+ * or if the box gave up.
+ */
 bool box_run(void);
+/*
+ * True if the last box_run() stopped because the guest needs something
+ * that sands cannot do, and said so on the standard error output. So far
+ * that is one thing: a fork child and its parent that must run at the
+ * same time. A checkout of an earlier snapshot makes the box usable again.
+ */
+bool box_gave_up(void);
 /* returns NULL, and changes nothing, if the storage limit does not allow it */
 struct snap *box_commit(void);
 void box_checkout(struct snap *snap);

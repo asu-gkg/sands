@@ -42,5 +42,5 @@ int main(int argument_count, char **arguments)
 	}
 	while (box_run())
 		;
-	return 0;
+	return box_gave_up() ? 2 : 0;
 }
