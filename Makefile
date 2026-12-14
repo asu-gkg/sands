@@ -5,13 +5,22 @@ CFLAGS	= -g -Og -pthread -Wall -Wextra -Isrc/inc
 
 # every .c file under src/ except the programs themselves
 all_src	 = $(wildcard src/*/*.c)
-lib_src	 = $(filter-out src/apps/% src/tests/%, $(all_src))
+lib_src	 = $(filter-out src/apps/% src/tests/% src/guest/%, $(all_src))
 lib_hdr	 = $(wildcard src/inc/sands/*.h)
 programs = $(patsubst %.c,build/%,$(notdir $(wildcard src/apps/*.c src/tests/*.c)))
 
+# programs for the box: separate executables, built without the C library
+GUEST_CFLAGS = -O1 -nostdlib -static-pie -fPIE -ffreestanding \
+	       -fno-stack-protector -Wall -Wextra
+guests	 = $(patsubst src/guest/%.c,build/guest/%,$(wildcard src/guest/*.c))
+
 vpath %.c src/apps src/tests
 
-all: $(programs)
+all: $(programs) $(guests)
+
+build/guest/%: src/guest/%.c src/guest/guest.h
+	@mkdir -p build/guest
+	$(CC) $(GUEST_CFLAGS) $< -o $@
 
 # each program is one .c file linked with the library sources
 build/%: %.c $(lib_src) $(lib_hdr)
