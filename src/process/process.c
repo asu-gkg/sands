@@ -15,6 +15,15 @@
 /* open files are shared by all processes: a child inherits its parent's */
 #define OPEN_FILE_COUNT	128
 
+/*
+ * A piece of mapped memory that its program gave back. The note about it
+ * is kept in the piece itself, at its start; the rest of it is zeroes.
+ */
+struct free_piece {
+	size_t			size;
+	struct free_piece	*next;
+};
+
 struct process {
 	bool	in_use;
 	bool	has_ended;	/* it waits for its parent to collect it */
@@ -36,6 +45,8 @@ struct process {
 	char	*heap_start;
 	char	*heap_end;	/* the heap is [heap_start, heap_end) */
 	char	*mapped_start;	/* mapped memory starts here ... */
+	/* pieces of mapped memory that were given back, to hand out again */
+	struct free_piece	*free_pieces;
 	char	*space_limit;	/* ... and ends here */
 
 	/* for each descriptor: which open file it stands for, plus 1; or 0 */
@@ -227,6 +238,7 @@ int process_create(int parent)
 	process->heap_start = process_number(parent)->heap_start;
 	process->heap_end = process_number(parent)->heap_end;
 	process->mapped_start = process_number(parent)->mapped_start;
+	process->free_pieces = process_number(parent)->free_pieces;
 	process->space_limit = process_number(parent)->space_limit;
 	return id;
 }
@@ -495,6 +507,7 @@ void process_use_own_space(int id, void *heap_start)
 	process->heap_end = heap_start;
 	process->space_limit = (char *)process_space(id) + state->space_size;
 	process->mapped_start = process->space_limit;
+	process->free_pieces = NULL;
 }
 
 /* process_move_heap_end - moves the end of the heap if @wanted is allowed */
@@ -523,12 +536,43 @@ static size_t in_whole_pages(size_t size)
 	return page_count * MEMORY_PAGE_SIZE;
 }
 
-/* process_map_memory - takes pages of zeroes from just below the last piece */
+/* takes @size bytes out of a piece that was given back; NULL if none fits */
+static void *reuse_free_piece(struct process *process, size_t size)
+{
+	struct free_piece *previous = NULL;
+	struct free_piece *piece;
+
+	for (piece = process->free_pieces; piece != NULL; piece = piece->next) {
+		if (piece->size > size) {
+			/* its end is handed out; the note at its start stays */
+			piece->size = piece->size - size;
+			return (char *)piece + piece->size;
+		}
+		if (piece->size == size)
+			break;
+		previous = piece;
+	}
+	if (piece == NULL)
+		return NULL;
+	/* the whole piece goes: take it off the list and wipe its note */
+	if (previous == NULL)
+		process->free_pieces = piece->next;
+	else
+		previous->next = piece->next;
+	memset(piece, 0, sizeof(*piece));
+	return piece;
+}
+
+/* process_map_memory - pages of zeroes: a returned piece, or new ones */
 void *process_map_memory(size_t size)
 {
 	struct process *process = self();
+	void *reused;
 
 	size = in_whole_pages(size);
+	reused = reuse_free_piece(process, size);
+	if (reused != NULL)
+		return reused;
 	if (size > (size_t)(process->mapped_start - process->heap_end))
 		return NULL;
 	process->mapped_start = process->mapped_start - size;
@@ -540,13 +584,20 @@ void process_unmap_memory(void *start, size_t size)
 {
 	struct process *process = self();
 	char *piece = start;
+	struct free_piece *note;
 
 	size = in_whole_pages(size);
 	/* whoever gets this memory next must find zeroes in it */
 	memset(piece, 0, size);
-	/* only the lowest piece can be handed out again; others stay unused */
-	if (piece == process->mapped_start)
+	if (piece == process->mapped_start) {
+		/* the lowest piece: the edge of mapped memory moves back */
 		process->mapped_start = process->mapped_start + size;
+		return;
+	}
+	note = (struct free_piece *)piece;
+	note->size = size;
+	note->next = process->free_pieces;
+	process->free_pieces = note;
 }
 
 int process_open(enum open_kind kind, int number, bool appends)
