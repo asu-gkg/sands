@@ -62,17 +62,22 @@ void *process_move_heap_end(void *wanted)
 	return state->heap_end;
 }
 
-/* returns the lowest descriptor that is not open, or -EMFILE */
-static int find_free_descriptor(void)
+/* returns the lowest descriptor from @lowest up that is not open */
+static int find_free_descriptor_from(int lowest)
 {
 	int descriptor;
 
-	for (descriptor = 0; descriptor < PROCESS_MOST_OPEN_FILES;
+	for (descriptor = lowest; descriptor < PROCESS_MOST_OPEN_FILES;
 	     descriptor++) {
 		if (state->descriptors[descriptor] == 0)
 			return descriptor;
 	}
 	return -EMFILE;		/* "too many open files" */
+}
+
+static int find_free_descriptor(void)
+{
+	return find_free_descriptor_from(0);
 }
 
 /* process_open - opens something new under the lowest free descriptor */
@@ -190,4 +195,14 @@ void process_unmap_memory(void *start, size_t size)
 	/* only the lowest piece can be handed out again; others stay unused */
 	if (piece == state->mapped_start)
 		state->mapped_start = state->mapped_start + size;
+}
+
+/* process_duplicate_from - a second descriptor, numbered @lowest or higher */
+int process_duplicate_from(int descriptor, int lowest)
+{
+	int wanted = find_free_descriptor_from(lowest);
+
+	if (wanted < 0)
+		return wanted;
+	return process_duplicate(descriptor, wanted);
 }

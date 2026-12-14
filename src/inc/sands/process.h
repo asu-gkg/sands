@@ -78,6 +78,8 @@ int process_close(int descriptor);
  * Returns the new descriptor.
  */
 int process_duplicate(int descriptor, int wanted);
+/* the same, but the new descriptor is the lowest free one from @lowest up */
+int process_duplicate_from(int descriptor, int lowest);
 
 /* the directory that the program's relative paths start from */
 int process_current_directory(void);
