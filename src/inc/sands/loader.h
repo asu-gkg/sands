@@ -11,6 +11,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/* room for the path of the program that a dynamic executable asks for */
+#define LOADER_PATH_SIZE	128
+
 /* what the loader reports about a program it has put into memory */
 struct loaded_program {
 	void	*entry;			/* its first instruction */
@@ -19,6 +22,13 @@ struct loaded_program {
 	void	*segment_table;
 	size_t	segment_count;
 	size_t	segment_entry_size;
+	/*
+	 * Most executables do not contain all their code. They name another
+	 * program, their "interpreter" (on Linux the dynamic loader, ld.so),
+	 * which must be started in their place: it then finds the libraries
+	 * they need and puts everything together. Empty if they name none.
+	 */
+	char	interpreter[LOADER_PATH_SIZE];
 };
 
 /*

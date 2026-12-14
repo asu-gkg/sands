@@ -44,12 +44,23 @@ static bool load_segment(int file, const Elf64_Phdr *segment, void *where,
 	return read_at(file, destination, segment->p_filesz, segment->p_offset);
 }
 
+/* notes the path of the interpreter that the executable asks for */
+static bool read_interpreter(int file, const Elf64_Phdr *segment,
+			     struct loaded_program *program)
+{
+	if (segment->p_filesz >= LOADER_PATH_SIZE)
+		return false;
+	return read_at(file, program->interpreter, segment->p_filesz,
+		       segment->p_offset);
+}
+
 /*
  * Loads every segment that the header's table marks as needed in memory.
- * Sets @size to how far the program reaches into the memory at @where.
+ * Notes in @program how far it reaches into the memory at @where, and
+ * which interpreter it asks for.
  */
 static bool load_segments(int file, const Elf64_Ehdr *header, void *where,
-			  size_t room, size_t *size)
+			  size_t room, struct loaded_program *program)
 {
 	Elf64_Phdr segment;
 	size_t entry_offset;
@@ -59,12 +70,15 @@ static bool load_segments(int file, const Elf64_Ehdr *header, void *where,
 		entry_offset = header->e_phoff + i * sizeof(segment);
 		if (!read_at(file, &segment, sizeof(segment), entry_offset))
 			return false;
+		if (segment.p_type == PT_INTERP &&
+		    !read_interpreter(file, &segment, program))
+			return false;
 		if (segment.p_type != PT_LOAD)
 			continue;
 		if (!load_segment(file, &segment, where, room))
 			return false;
-		if (segment.p_vaddr + segment.p_memsz > *size)
-			*size = segment.p_vaddr + segment.p_memsz;
+		if (segment.p_vaddr + segment.p_memsz > program->size)
+			program->size = segment.p_vaddr + segment.p_memsz;
 	}
 	return true;
 }
@@ -77,9 +91,10 @@ bool loader_load(int file, void *where, size_t room,
 	bool loaded;
 
 	program->size = 0;
+	program->interpreter[0] = '\0';
 	loaded = read_at(file, &header, sizeof(header), 0) &&
 		 can_load(&header) &&
-		 load_segments(file, &header, where, room, &program->size);
+		 load_segments(file, &header, where, room, program);
 	if (!loaded)
 		return false;
 
