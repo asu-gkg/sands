@@ -28,3 +28,15 @@ bool fs_write(struct filesystem *fs, const char *name, const char *text);
 const char *fs_read(struct filesystem *fs, const char *name);
 bool fs_remove(struct filesystem *fs, const char *name);
 const char *fs_name_at(struct filesystem *fs, int index);
+
+/*
+ * The real file system. It lives in the box's memory, has directories, and
+ * keeps file contents in blocks. A file or directory is known by a number.
+ */
+
+/* what a number stands for */
+enum fs_kind {
+	FS_NOTHING = 0,
+	FS_FILE,
+	FS_DIRECTORY,
+};
