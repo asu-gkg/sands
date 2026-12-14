@@ -69,6 +69,7 @@ static bool visited[7][9];
 static int rollback_count;
 static int snapshot_count;
 static size_t snapshot_bytes;
+static size_t most_bytes_stored;
 
 static bool robot_is_at_exit(struct robot *robot)
 {
@@ -105,6 +106,8 @@ static bool find_exit(struct robot *robot)
 	snap_at_this_square = box_commit();
 	snapshot_count = snapshot_count + 1;
 	snapshot_bytes = snapshot_bytes + box_snap_size(snap_at_this_square);
+	if (box_stored_size() > most_bytes_stored)
+		most_bytes_stored = box_stored_size();
 
 	for (i = 0; i < 4; i++) {
 		make_move(robot, directions[i]);
@@ -115,6 +118,9 @@ static bool find_exit(struct robot *robot)
 		box_checkout(snap_at_this_square);
 		rollback_count++;
 	}
+
+	/* no move from this square works: we will never come back to it */
+	box_release(snap_at_this_square);
 	return false;
 }
 
@@ -132,5 +138,7 @@ int main(void)
 	printf("%d snapshots: %zu KB if each were a full copy, %zu KB stored\n",
 	       snapshot_count, snapshot_count * box_size() / 1024,
 	       snapshot_bytes / 1024);
+	printf("dead ends released: never more than %zu KB stored at once\n",
+	       most_bytes_stored / 1024);
 	return 0;
 }
