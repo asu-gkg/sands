@@ -71,6 +71,12 @@ void thread_yield(void);
 /* ends the calling thread; returning from its function does the same */
 void thread_exit(void);
 
+/*
+ * If @address lies in the stack of some thread, returns the address just
+ * past that stack; otherwise 0.
+ */
+unsigned long thread_stack_end(unsigned long address);
+
 /* the id of the calling thread */
 int thread_self(void);
 /*

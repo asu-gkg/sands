@@ -286,3 +286,18 @@ void thread_restart_at(void *entry, const unsigned long *startup_words,
 					    startup_words, word_count);
 	thread_restart_with(&registers);
 }
+
+/* thread_stack_end - the end of the thread stack that holds @address, or 0 */
+unsigned long thread_stack_end(unsigned long address)
+{
+	unsigned long start, end;
+	int thread_id;
+
+	for (thread_id = 0; thread_id < THREAD_MAX; thread_id++) {
+		start = (unsigned long)area->stacks[thread_id];
+		end = start + THREAD_STACK_SIZE;
+		if (address >= start && address < end)
+			return end;
+	}
+	return 0;
+}
