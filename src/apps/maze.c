@@ -67,6 +67,8 @@ static void robot_main(void)
 static const char directions[4] = { 'u', 'r', 'd', 'l' };
 static bool visited[7][9];
 static int rollback_count;
+static int snapshot_count;
+static size_t snapshot_bytes;
 
 static bool robot_is_at_exit(struct robot *robot)
 {
@@ -101,6 +103,8 @@ static bool find_exit(struct robot *robot)
 
 	/* save the box so that we can come back to this square */
 	snap_at_this_square = box_commit();
+	snapshot_count = snapshot_count + 1;
+	snapshot_bytes = snapshot_bytes + box_snap_size(snap_at_this_square);
 
 	for (i = 0; i < 4; i++) {
 		make_move(robot, directions[i]);
@@ -125,5 +129,8 @@ int main(void)
 	if (find_exit(robot))
 		printf("out in %d steps: %s (%d rollbacks)\n",
 		       robot->step_count, robot->path, rollback_count);
+	printf("%d snapshots: %zu KB if each were a full copy, %zu KB stored\n",
+	       snapshot_count, snapshot_count * box_size() / 1024,
+	       snapshot_bytes / 1024);
 	return 0;
 }

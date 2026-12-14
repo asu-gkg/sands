@@ -45,3 +45,15 @@ void box_checkout(struct snap *snap)
 {
 	snap_restore(snap);
 }
+
+/* box_size - how many bytes the whole box is */
+size_t box_size(void)
+{
+	return memory_page_count() * MEMORY_PAGE_SIZE;
+}
+
+/* box_snap_size - how many bytes @snap stores itself */
+size_t box_snap_size(const struct snap *snap)
+{
+	return snap_stored_size(snap);
+}
