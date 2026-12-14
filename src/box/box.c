@@ -6,7 +6,6 @@
  * A snapshot of the block therefore captures the guest completely.
  */
 
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,23 +30,46 @@
 
 static char *box_memory;
 
+/* returns @size made larger, if need be, to fill whole pages */
+static size_t in_whole_pages(size_t size)
+{
+	size_t page_count = size / MEMORY_PAGE_SIZE;
+
+	if (size % MEMORY_PAGE_SIZE != 0)
+		page_count = page_count + 1;
+	return page_count * MEMORY_PAGE_SIZE;
+}
+
+/*
+ * The box's memory, in order: the threads, the process state, the data.
+ * Each part starts on a page of its own, which a loaded program requires.
+ */
+static size_t process_area_offset(void)
+{
+	return in_whole_pages(thread_area_size());
+}
+
+static size_t data_offset(void)
+{
+	return process_area_offset() + PROCESS_AREA_SIZE;
+}
+
 /* box_init - creates an empty box; add threads to it with thread_spawn() */
 void box_init(void)
 {
 	shared_init();
 	store_init();
 	snap_init();
-	box_memory = memory_create(thread_area_size() + PROCESS_AREA_SIZE +
-				   DATA_SIZE);
+	box_memory = memory_create(data_offset() + DATA_SIZE);
 	thread_area_init(box_memory);
-	process_init(box_memory + thread_area_size());
+	process_init(box_memory + process_area_offset());
 	syscall_init();
 }
 
 /* box_mem - returns the start of the guest's data */
 void *box_mem(void)
 {
-	return box_memory + thread_area_size() + PROCESS_AREA_SIZE;
+	return box_memory + data_offset();
 }
 
 /* box_load - loads the executable at @path and starts a thread in it */
@@ -63,8 +85,7 @@ int box_load(const char *path)
 		return -1;
 
 	/* after the program: one page for its name and its random bytes */
-	name = space + program.size;
-	name = name + MEMORY_PAGE_SIZE - (uintptr_t)name % MEMORY_PAGE_SIZE;
+	name = space + in_whole_pages(program.size);
 	random_bytes = name + MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE;
 	strncpy(name, path, MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE - 1);
 	if (getrandom(random_bytes, STARTUP_RANDOM_SIZE, 0) < 0)
