@@ -13,6 +13,7 @@
 
 #include <sands/box.h>
 #include <sands/memory.h>
+#include <sands/shared.h>
 #include <sands/snap.h>
 #include <sands/store.h>
 #include <sands/thread.h>
@@ -24,6 +25,8 @@ static char *box_memory;
 /* box_init - creates an empty box; add threads to it with thread_spawn() */
 void box_init(void)
 {
+	shared_init();
+	store_init();
 	box_memory = memory_create(thread_area_size() + DATA_SIZE);
 	thread_area_init(box_memory);
 }
