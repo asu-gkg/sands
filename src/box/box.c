@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <sands/box.h>
+#include <sands/fs.h>
 #include <sands/loader.h>
 #include <sands/memory.h>
 #include <sands/process.h>
@@ -24,8 +25,9 @@
 #include <sands/syscall.h>
 #include <sands/thread.h>
 
-/* room for the process state, between the threads and the data */
+/* room for the process state and for the file system, before the data */
 #define PROCESS_AREA_SIZE	MEMORY_PAGE_SIZE
+#define FS_AREA_SIZE		(8 * 1024 * 1024)
 #define DATA_SIZE	(16 * 1024 * 1024)
 
 static char *box_memory;
@@ -41,17 +43,23 @@ static size_t in_whole_pages(size_t size)
 }
 
 /*
- * The box's memory, in order: the threads, the process state, the data.
- * Each part starts on a page of its own, which a loaded program requires.
+ * The box's memory, in order: the threads, the process state, the file
+ * system, the data. Each part starts on a page of its own, which a loaded
+ * program requires.
  */
 static size_t process_area_offset(void)
 {
 	return in_whole_pages(thread_area_size());
 }
 
-static size_t data_offset(void)
+static size_t fs_area_offset(void)
 {
 	return process_area_offset() + PROCESS_AREA_SIZE;
+}
+
+static size_t data_offset(void)
+{
+	return fs_area_offset() + FS_AREA_SIZE;
 }
 
 /* box_init - creates an empty box; add threads to it with thread_spawn() */
@@ -63,6 +71,7 @@ void box_init(void)
 	box_memory = memory_create(data_offset() + DATA_SIZE);
 	thread_area_init(box_memory);
 	process_init(box_memory + process_area_offset());
+	fs_init(box_memory + fs_area_offset(), FS_AREA_SIZE);
 	syscall_init();
 }
 
