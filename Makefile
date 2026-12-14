@@ -1,7 +1,11 @@
 # Makefile - builds every program in src/apps/ and src/tests/ into build/
 
 CC	= gcc
-CFLAGS	= -g -Og -pthread -Wall -Wextra -Isrc/inc
+# Our programs are linked in one piece and at fixed addresses, so that the
+# same program has its code at the same addresses on every machine. A box
+# holds such addresses (where a paused thread goes on), and a snapshot of
+# it must stay valid when another machine reads it.
+CFLAGS	= -g -Og -pthread -static -no-pie -Wall -Wextra -Isrc/inc
 
 # every .c file under src/ except the programs themselves
 all_src	 = $(wildcard src/*/*.c src/*/*.S)
