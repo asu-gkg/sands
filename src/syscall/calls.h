@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -44,6 +45,9 @@ long call_read_at(int descriptor, void *buffer, size_t count, size_t offset);
 long call_sleep_until(int clock, const struct timespec *wake_time);
 long call_sleep_for(int clock, const struct timespec *duration);
 long call_kill(int process, int signal);
+/* @timeout is in milliseconds; negative means "wait for ever" */
+long call_select(int descriptor_limit, fd_set *readable, fd_set *writable,
+		 fd_set *in_trouble, int timeout);
 
 /* pipe_calls.c: what a descriptor for a pipe does */
 bool call_reads_pipe(const struct open_file *file);
