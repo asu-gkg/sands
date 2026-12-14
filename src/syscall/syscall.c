@@ -1,0 +1,77 @@
+/*
+ * syscall.c - what happens when a program in the box makes a system call
+ *
+ * Linux lets a process give it a small filter program that it runs before
+ * every system call (the "seccomp" feature). Ours looks at the address of
+ * the instruction making the call. If it is inside the box's region, Linux
+ * does not perform the call and sends us the signal SIGSYS instead.
+ */
+
+#define _GNU_SOURCE
+#include <errno.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <signal.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <sys/prctl.h>
+#include <ucontext.h>
+
+#include <sands/memory.h>
+#include <sands/syscall.h>
+
+/* decides what system call @number does for the program, and its result */
+static long handle_system_call(long number)
+{
+	(void)number;
+	return -ENOSYS;		/* "there is no such system call" */
+}
+
+/* runs when Linux has stopped a system call made from inside the box */
+static void on_trapped_call(int signal_number, siginfo_t *info, void *context)
+{
+	/* the program's registers as they were at its "syscall" instruction */
+	ucontext_t *program = context;
+	greg_t *registers = program->uc_mcontext.gregs;
+
+	(void)signal_number;
+	/* the program finds the result in the RAX register when it resumes */
+	registers[REG_RAX] = handle_system_call(info->si_syscall);
+}
+
+/* tells Linux to trap system calls whose instruction is in the box's region */
+static void install_filter(void)
+{
+	/* the region is 4 GB, so the upper half of an address identifies it */
+	unsigned int region_upper_half = MEMORY_ADDRESS >> 32;
+	unsigned int address_upper_half_offset =
+		offsetof(struct seccomp_data, instruction_pointer) + 4;
+	struct sock_filter steps[] = {
+		/* load the upper half of the calling instruction's address */
+		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, address_upper_half_offset),
+		/* equal to the region's: go on; otherwise skip one step */
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, region_upper_half, 0, 1),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+	};
+	struct sock_fprog filter = { .len = 4, .filter = steps };
+
+	/* Linux only accepts a filter from a process that gave this promise */
+	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+		abort();
+	if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter) != 0)
+		abort();
+}
+
+/* syscall_init - from now on, system calls from inside the box come to us */
+void syscall_init(void)
+{
+	struct sigaction action = {
+		.sa_sigaction = on_trapped_call,
+		.sa_flags = SA_SIGINFO | SA_NODEFER,
+	};
+
+	if (sigaction(SIGSYS, &action, NULL) != 0)
+		abort();
+	install_filter();
+}
