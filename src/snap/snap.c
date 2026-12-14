@@ -8,19 +8,27 @@
 
 #include <sands/memory.h>
 #include <sands/snap.h>
+#include <sands/store.h>
 
 struct snap {
 	struct snap	*parent;	/* the snapshot taken before this one */
 	int		holder_count;	/* how many things still need it */
 	size_t		page_count;	/* how many pages this one stores */
 	size_t		*page_numbers;	/* which pages they are */
-	char		*page_contents;	/* their contents, one after another */
+	struct stored_page **pages;	/* their contents, kept in the store */
 };
 
 /* the snapshot the memory was last equal to; NULL before the first one */
 static struct snap *current_snap;
-/* the bytes of page content stored by all the snapshots not yet freed */
-static size_t total_stored_size;
+
+/* gives the pages that @snap stores back to the store */
+static void drop_pages(struct snap *snap)
+{
+	size_t i;
+
+	for (i = 0; i < snap->page_count; i++)
+		store_drop(snap->pages[i]);
+}
 
 /* records that one more thing needs @snap */
 static void hold(struct snap *snap)
@@ -41,9 +49,9 @@ static void unhold(struct snap *snap)
 
 		/* nothing needs it: free it, so it stops needing its parent */
 		parent = snap->parent;
-		total_stored_size = total_stored_size - snap_stored_size(snap);
+		drop_pages(snap);
 		free(snap->page_numbers);
-		free(snap->page_contents);
+		free(snap->pages);
 		free(snap);
 		snap = parent;
 	}
@@ -55,12 +63,6 @@ static void set_current_snap(struct snap *snap)
 	hold(snap);
 	unhold(current_snap);
 	current_snap = snap;
-}
-
-/* returns where @snap keeps the content of the @index-th page it stores */
-static char *stored_page(const struct snap *snap, size_t index)
-{
-	return snap->page_contents + index * MEMORY_PAGE_SIZE;
 }
 
 /* snap_take - stores the pages written since the current snapshot */
@@ -76,15 +78,12 @@ struct snap *snap_take(void)
 	hold(snap);	/* for the caller, until snap_release() */
 	snap->page_numbers = malloc(memory_page_count() * sizeof(size_t));
 	snap->page_count = memory_list_dirty_pages(snap->page_numbers);
-	snap->page_contents = malloc(snap->page_count * MEMORY_PAGE_SIZE);
+	snap->pages = malloc(snap->page_count * sizeof(struct stored_page *));
 
 	for (i = 0; i < snap->page_count; i++) {
 		page_number = snap->page_numbers[i];
-		memcpy(stored_page(snap, i), memory_page(page_number),
-		       MEMORY_PAGE_SIZE);
+		snap->pages[i] = store_put(memory_page(page_number));
 	}
-
-	total_stored_size = total_stored_size + snap_stored_size(snap);
 
 	/* the memory now equals this snapshot, with nothing written since */
 	set_current_snap(snap);
@@ -101,7 +100,7 @@ void snap_release(struct snap *snap)
 /* snap_total_stored_size - bytes stored by all the snapshots still kept */
 size_t snap_total_stored_size(void)
 {
-	return total_stored_size;
+	return store_size();
 }
 
 /* snap_stored_size - how many bytes of page content @snap stores itself */
@@ -119,7 +118,7 @@ static const char *find_page(const struct snap *snap, size_t page_number)
 	while (snap != NULL) {
 		for (i = 0; i < snap->page_count; i++) {
 			if (snap->page_numbers[i] == page_number)
-				return stored_page(snap, i);
+				return store_content(snap->pages[i]);
 		}
 		snap = snap->parent;
 	}

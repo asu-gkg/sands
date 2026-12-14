@@ -4,7 +4,7 @@
  *
  *	first ---- second ---- third
  *
- * Each snapshot stores exactly one page.
+ * Each snapshot stores exactly one page, and the three pages differ.
  */
 
 #include <stdio.h>
@@ -20,12 +20,12 @@ static void show_stored_pages(const char *when, int expected)
 	       expected);
 }
 
-/* writes to one page of the box's data and commits */
+/* writes to one page of the box's data, differently for each, and commits */
 static struct snap *change_page_and_commit(int page_number)
 {
 	char *data = box_mem();
 
-	data[page_number * MEMORY_PAGE_SIZE] = 'x';
+	data[page_number * MEMORY_PAGE_SIZE] = 'a' + page_number;
 	return box_commit();
 }
 
