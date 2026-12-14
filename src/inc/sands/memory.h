@@ -39,6 +39,11 @@ void memory_continue_in_copy(void);
 /* forgets every write so far: from now on, no page counts as written */
 void memory_clear_dirty(void);
 /*
+ * The same, and quicker, for a caller that has just listed the dirty pages
+ * and has not let anything write to the block since.
+ */
+void memory_clear_listed(void);
+/*
  * Finds the pages written since the last memory_clear_dirty().
  * Stores their numbers in @page_numbers, which needs room for
  * memory_page_count() entries, and returns how many there are.

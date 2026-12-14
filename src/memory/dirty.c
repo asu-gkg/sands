@@ -162,6 +162,13 @@ void memory_clear_dirty(void)
 	written_count = 0;
 }
 
+/* memory_clear_listed - the same, when nothing was written since the list */
+void memory_clear_listed(void)
+{
+	/* listing protected every written page again: nothing is left to do */
+	written_count = 0;
+}
+
 /* memory_prepare_copy - call just before fork(): see memory.h */
 void memory_prepare_copy(void)
 {

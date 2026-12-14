@@ -173,6 +173,20 @@ static const char *find_page(const struct snap *snap, size_t page_number)
 	return store_content(page);
 }
 
+/*
+ * Room for a list of page numbers, for take() and snap_restore(). A page
+ * can be on such a list twice, so there is room for each page twice. It
+ * is made once and used again each time: making it afresh costs time.
+ */
+static size_t *page_list(void)
+{
+	static size_t *list;
+
+	if (list == NULL)
+		list = malloc(2 * memory_page_count() * sizeof(size_t));
+	return list;
+}
+
 /* whether page @page_number holds now what it held at the current snapshot */
 static bool is_unchanged(size_t page_number)
 {
@@ -191,7 +205,7 @@ static bool is_unchanged(size_t page_number)
  */
 static struct snap *take(void)
 {
-	size_t *dirty_pages = malloc(memory_page_count() * sizeof(size_t));
+	size_t *dirty_pages = page_list();
 	size_t dirty_count = memory_list_dirty_pages(dirty_pages);
 	struct snap *snap = shared_alloc(sizeof(*snap));
 	unsigned long maker = index_new_maker(last_index_maker);
@@ -214,7 +228,6 @@ static struct snap *take(void)
 		stored = store_put(memory_page(page_number));
 		if (stored == NULL) {
 			/* the store is full: undo; the memory stays as it was */
-			free(dirty_pages);
 			unhold(snap);
 			return NULL;
 		}
@@ -223,11 +236,10 @@ static struct snap *take(void)
 		snap->page_count = snap->page_count + 1;
 		index_set(&snap->index, page_number, stored, maker);
 	}
-	free(dirty_pages);
 
 	/* the memory now equals this snapshot, with nothing written since */
 	set_current_snap(snap);
-	memory_clear_dirty();
+	memory_clear_listed();
 	return snap;
 }
 
@@ -372,9 +384,7 @@ static const struct index_node *index_of(const struct snap *snap)
  */
 void snap_restore(struct snap *target)
 {
-	/* a page may be in both groups, so there is room for each twice */
-	size_t *page_numbers =
-		malloc(2 * memory_page_count() * sizeof(size_t));
+	size_t *page_numbers = page_list();
 	size_t count;
 	size_t i;
 
@@ -384,7 +394,6 @@ void snap_restore(struct snap *target)
 				       index_of(target), page_numbers, count);
 	for (i = 0; i < count; i++)
 		restore_page(target, page_numbers[i]);
-	free(page_numbers);
 
 	/* the memory now equals @target, with nothing written since */
 	set_current_snap(target);
