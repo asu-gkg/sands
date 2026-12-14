@@ -23,6 +23,15 @@ struct process {
 	int	thread;		/* the thread that runs it */
 	int	borrower;	/* a child using its memory just now, or 0 */
 
+	/*
+	 * If this process was made by "fork": what it must put back into
+	 * its parent's memory when it stops borrowing it. The saved bytes
+	 * lie one after another at the start of this process's own space.
+	 */
+	bool	holds_saved_memory;
+	char	*saved_low, *saved_high, *saved_stack;	/* where each goes */
+	size_t	saved_low_size, saved_high_size, saved_stack_size;
+
 	/* its memory: its own space, or its parent's while it borrows that */
 	char	*heap_start;
 	char	*heap_end;	/* the heap is [heap_start, heap_end) */
@@ -277,6 +286,69 @@ void process_lend_to(int child)
 	self()->borrower = child;
 }
 
+/* process_save_for - saves the caller's memory into @child's own space */
+int process_save_for(int child_id, unsigned long stack_pointer)
+{
+	struct process *parent = self();
+	struct process *child = process_number(child_id);
+	char *space_start = parent->space_limit - state->space_size;
+	char *save = process_space(child_id);
+	unsigned long stack_end = thread_stack_end(stack_pointer);
+
+	/* the parent's space is used at its low end and at its high end */
+	child->saved_low = space_start;
+	child->saved_low_size = parent->heap_end - space_start;
+	child->saved_high = parent->mapped_start;
+	child->saved_high_size = parent->space_limit - parent->mapped_start;
+	/* its stack, including the few bytes below the stack pointer */
+	child->saved_stack = (char *)stack_pointer - 128;
+	child->saved_stack_size = 0;
+	if (stack_end != 0)
+		child->saved_stack_size = stack_end - stack_pointer + 128;
+
+	if (child->saved_low_size + child->saved_high_size +
+	    child->saved_stack_size > state->space_size)
+		return -ENOMEM;		/* "out of memory" */
+
+	/* wipe what an earlier process left in the child's space first */
+	process_clear_space(child_id);
+
+	memcpy(save, child->saved_low, child->saved_low_size);
+	save = save + child->saved_low_size;
+	memcpy(save, child->saved_high, child->saved_high_size);
+	save = save + child->saved_high_size;
+	memcpy(save, child->saved_stack, child->saved_stack_size);
+	save = save + child->saved_stack_size;
+
+	/* remember that the child's space now needs wiping before reuse */
+	state->used_up_to[child_id - 1] = save;
+	state->used_down_to[child_id - 1] =
+		(char *)process_space(child_id) + state->space_size;
+	child->holds_saved_memory = true;
+	return 0;
+}
+
+/* puts back what process_save_for() saved, undoing what the child did */
+static void restore_parent_memory(struct process *child, int child_id)
+{
+	struct process *parent = process_number(child->parent);
+	char *save = process_space(child_id);
+
+	/* memory the child took beyond what the parent had goes back to zero */
+	if (child->heap_end > parent->heap_end)
+		memset(parent->heap_end, 0, child->heap_end - parent->heap_end);
+	if (child->mapped_start < parent->mapped_start)
+		memset(child->mapped_start, 0,
+		       parent->mapped_start - child->mapped_start);
+
+	memcpy(child->saved_low, save, child->saved_low_size);
+	save = save + child->saved_low_size;
+	memcpy(child->saved_high, save, child->saved_high_size);
+	save = save + child->saved_high_size;
+	memcpy(child->saved_stack, save, child->saved_stack_size);
+	child->holds_saved_memory = false;
+}
+
 /* process_return_loan - the caller no longer uses its parent's memory */
 void process_return_loan(void)
 {
@@ -287,6 +359,8 @@ void process_return_loan(void)
 	parent = process_number(self()->parent);
 	if (parent->borrower != process_self())
 		return;
+	if (self()->holds_saved_memory)
+		restore_parent_memory(self(), process_self());
 	parent->borrower = 0;
 	thread_wake(parent->thread);
 }

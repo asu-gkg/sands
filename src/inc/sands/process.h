@@ -53,6 +53,17 @@ void process_lend_to(int child);
 void process_return_loan(void);
 
 /*
+ * A program that asks for a copy of itself ("fork") cannot have one: there
+ * is only one memory. It gets the next best thing. The calling process's
+ * memory, and its stack from @stack_pointer up, are saved into the unused
+ * space of its new child @child. The child then runs on the parent's
+ * memory as any new child does, and when it gives the loan back the saved
+ * memory is put back first: the parent finds everything as it left it.
+ * Returns 0, or -ENOMEM if the parent's memory does not fit.
+ */
+int process_save_for(int child, unsigned long stack_pointer);
+
+/*
  * Ends the calling process: closes its files, wakes its parent, and keeps
  * @status for the parent to collect. The caller must end its thread next.
  */
