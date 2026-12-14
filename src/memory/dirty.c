@@ -1,126 +1,130 @@
 /*
  * dirty.c - which pages of the block were written
  *
- * Linux keeps a "soft-dirty" mark for every page of a process and sets it
- * when the page is written. We ask the kernel to clear the marks, and later
- * read them back to learn which pages of the block were written since.
+ * Linux can write-protect pages for us without stopping the writer (its
+ * "userfaultfd", in asynchronous mode): the first write to a protected
+ * page goes through, and the kernel notes that the page was written. One
+ * request then gives us the written pages and protects them again.
+ *
+ * The kernel looks only at pages that exist. So the cost follows how much
+ * memory is in use and how much of it was written, not how big the block
+ * is. Needs Linux 6.7 or newer.
  */
 
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <linux/fs.h>
-#include <stdbool.h>
+#include <linux/userfaultfd.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <sands/memory.h>
 
-/* memory_clear_dirty - from now on, no page counts as written */
-void memory_clear_dirty(void)
-{
-	int file = open("/proc/self/clear_refs", O_WRONLY);
-
-	/* writing "4" clears the soft-dirty mark of every page we have */
-	if (file < 0 || write(file, "4", 1) != 1)
-		abort();
-	close(file);
-}
-
-/*
- * Reads the kernel's records for all the pages of the block into @entries.
- * The file holds one 64-bit entry for every page of our address space, in
- * address order, so the block's entries sit next to each other.
- */
-static void read_page_entries(uint64_t *entries)
-{
-	int pagemap_file = open("/proc/self/pagemap", O_RDONLY);
-	uintptr_t first_page_address = (uintptr_t)memory_page(0);
-	off_t first_entry_offset =
-		first_page_address / MEMORY_PAGE_SIZE * sizeof(uint64_t);
-	ssize_t entries_size = memory_page_count() * sizeof(uint64_t);
-
-	if (pagemap_file < 0)
-		abort();
-	if (pread(pagemap_file, entries, entries_size, first_entry_offset)
-	    != entries_size)
-		abort();
-	close(pagemap_file);
-}
+#include "dirty.h"
 
 /* how many stretches of written pages the kernel reports in one answer */
-#define STRETCHES_PER_SCAN	1024
+#define STRETCHES_PER_ANSWER	1024
+
+static int protector = -1;	/* the userfaultfd that protects the block */
+static int pagemap_file = -1;	/* where the kernel is asked what was written */
+
+/* the pages found written since the last memory_clear_dirty() */
+static size_t *written_pages;
+static size_t written_count;
+
+static uintptr_t block_start(void)
+{
+	return (uintptr_t)memory_page(0);
+}
+
+static uintptr_t block_end(void)
+{
+	return block_start() + memory_page_count() * MEMORY_PAGE_SIZE;
+}
+
+/* dirty_start - has the kernel protect the block's pages from now on */
+void dirty_start(void)
+{
+	struct uffdio_api wanted = {
+		.api = UFFD_API,
+		.features = UFFD_FEATURE_WP_ASYNC,
+	};
+	struct uffdio_register whole_block = {
+		.range = { block_start(), block_end() - block_start() },
+		.mode = UFFDIO_REGISTER_MODE_WP,
+	};
+
+	protector = syscall(SYS_userfaultfd, O_CLOEXEC | UFFD_USER_MODE_ONLY);
+	if (protector < 0 || ioctl(protector, UFFDIO_API, &wanted) < 0 ||
+	    ioctl(protector, UFFDIO_REGISTER, &whole_block) < 0)
+		abort();
+	pagemap_file = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+	if (pagemap_file < 0)
+		abort();
+	if (written_pages == NULL)
+		written_pages = malloc(memory_page_count() * sizeof(size_t));
+}
 
 /* appends the numbers of the pages from address @start up to @end */
-static size_t add_pages(size_t *page_numbers, size_t count, uint64_t start,
-			uint64_t end)
+static void add_written(uint64_t start, uint64_t end)
 {
 	uint64_t address;
 
 	for (address = start; address < end; address += MEMORY_PAGE_SIZE) {
-		page_numbers[count] =
-			(address - (uintptr_t)memory_page(0)) / MEMORY_PAGE_SIZE;
-		count = count + 1;
+		written_pages[written_count] =
+			(address - block_start()) / MEMORY_PAGE_SIZE;
+		written_count = written_count + 1;
 	}
-	return count;
 }
 
 /*
- * Asks the kernel for the written pages themselves: it answers with the
- * stretches of them. The work then depends on how much was written, not
- * on how big the block is. Returns false if this kernel cannot do that.
+ * Asks the kernel which pages were written since it was last asked, adds
+ * them to @written_pages, and has them protected again. A page that does
+ * not exist yet is not protected: it shows up as written once it exists.
  */
-static bool scan_dirty_pages(size_t *page_numbers, size_t *dirty_count)
+static void collect_written(void)
 {
-	static struct page_region stretches[STRETCHES_PER_SCAN];
-	struct pm_scan_arg scan = {
-		.size = sizeof(scan),
-		.start = (uintptr_t)memory_page(0),
-		.end = (uintptr_t)memory_page(0) + memory_page_count() * MEMORY_PAGE_SIZE,
+	static struct page_region stretches[STRETCHES_PER_ANSWER];
+	struct pm_scan_arg request = {
+		.size = sizeof(request),
+		.flags = PM_SCAN_WP_MATCHING | PM_SCAN_CHECK_WPASYNC,
+		.start = block_start(),
+		.end = block_end(),
 		.vec = (uintptr_t)stretches,
-		.vec_len = STRETCHES_PER_SCAN,
-		.category_mask = PAGE_IS_SOFT_DIRTY,
-		.return_mask = PAGE_IS_SOFT_DIRTY,
+		.vec_len = STRETCHES_PER_ANSWER,
+		.category_mask = PAGE_IS_WRITTEN,
+		.category_anyof_mask = PAGE_IS_PRESENT | PAGE_IS_SWAPPED,
+		.return_mask = PAGE_IS_WRITTEN,
 	};
-	int pagemap_file = open("/proc/self/pagemap", O_RDONLY);
-	long stretch_count = 0;
+	long stretch_count;
 	long i;
 
-	*dirty_count = 0;
 	/* one answer holds a limited number of stretches: ask until done */
-	while (scan.start < scan.end && stretch_count >= 0) {
-		stretch_count = ioctl(pagemap_file, PAGEMAP_SCAN, &scan);
+	while (request.start < request.end) {
+		stretch_count = ioctl(pagemap_file, PAGEMAP_SCAN, &request);
+		if (stretch_count < 0)
+			abort();
 		for (i = 0; i < stretch_count; i++)
-			*dirty_count = add_pages(page_numbers, *dirty_count,
-						 stretches[i].start,
-						 stretches[i].end);
-		scan.start = scan.walk_end;
+			add_written(stretches[i].start, stretches[i].end);
+		request.start = request.walk_end;
 	}
-	close(pagemap_file);
-	return stretch_count >= 0;
 }
 
 /* memory_list_dirty_pages - finds the pages written since the last clear */
 size_t memory_list_dirty_pages(size_t *page_numbers)
 {
-	uint64_t *entries;
-	uint64_t soft_dirty_mark = 1ULL << 55;
-	size_t dirty_count = 0;
-	size_t page_number;
+	collect_written();
+	memcpy(page_numbers, written_pages, written_count * sizeof(size_t));
+	return written_count;
+}
 
-	if (scan_dirty_pages(page_numbers, &dirty_count))
-		return dirty_count;
-	/* an older kernel: look at the record of every page instead */
-	dirty_count = 0;
-	entries = malloc(memory_page_count() * sizeof(uint64_t));
-	read_page_entries(entries);
-	for (page_number = 0; page_number < memory_page_count(); page_number++) {
-		if ((entries[page_number] & soft_dirty_mark) == 0)
-			continue;
-		page_numbers[dirty_count] = page_number;
-		dirty_count = dirty_count + 1;
-	}
-	free(entries);
-	return dirty_count;
+/* memory_clear_dirty - from now on, no page counts as written */
+void memory_clear_dirty(void)
+{
+	collect_written();
+	written_count = 0;
 }

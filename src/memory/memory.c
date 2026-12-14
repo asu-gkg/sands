@@ -11,6 +11,8 @@
 
 #include <sands/memory.h>
 
+#include "dirty.h"
+
 static char *block;
 static size_t page_count;
 
@@ -48,6 +50,7 @@ void *memory_create(size_t size)
 		abort();
 
 	/* a new block has not been written yet */
+	dirty_start();
 	memory_clear_dirty();
 	return block;
 }
