@@ -30,6 +30,41 @@ static bool can_load(const Elf64_Ehdr *header)
 	return header->e_type == ET_DYN;
 }
 
+/* copies one segment from the file to its place after @where */
+static bool load_segment(int file, const Elf64_Phdr *segment, void *where,
+			 size_t room)
+{
+	char *destination = (char *)where + segment->p_vaddr;
+
+	if (segment->p_vaddr + segment->p_memsz > room)
+		return false;
+	/*
+	 * Only p_filesz bytes are in the file. The rest of the segment, up
+	 * to p_memsz, must be zeroes, which the memory already is.
+	 */
+	return read_at(file, destination, segment->p_filesz, segment->p_offset);
+}
+
+/* loads every segment that the header's table marks as needed in memory */
+static bool load_segments(int file, const Elf64_Ehdr *header, void *where,
+			  size_t room)
+{
+	Elf64_Phdr segment;
+	off_t entry_offset;
+	int i;
+
+	for (i = 0; i < header->e_phnum; i++) {
+		entry_offset = header->e_phoff + i * sizeof(segment);
+		if (!read_at(file, &segment, sizeof(segment), entry_offset))
+			return false;
+		if (segment.p_type != PT_LOAD)
+			continue;
+		if (!load_segment(file, &segment, where, room))
+			return false;
+	}
+	return true;
+}
+
 /* loader_load - loads the executable at @path into the memory at @where */
 void *loader_load(const char *path, void *where, size_t room)
 {
@@ -39,9 +74,9 @@ void *loader_load(const char *path, void *where, size_t room)
 
 	if (file < 0)
 		return NULL;
-	(void)room;	/* no segment is copied yet */
 	loaded = read_at(file, &header, sizeof(header), 0) &&
-		 can_load(&header);
+		 can_load(&header) &&
+		 load_segments(file, &header, where, room);
 	close(file);
 
 	if (!loaded)
