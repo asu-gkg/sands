@@ -52,6 +52,55 @@ static struct stored_page *find_stored_page(const void *content, uint64_t hash)
 	return NULL;
 }
 
+/* store_put - keeps @content, sharing the copy if it is already stored */
+struct stored_page *store_put(const void *content)
+{
+	uint64_t hash = hash_content(content);
+	struct stored_page *page = find_stored_page(content, hash);
+
+	if (page == NULL) {
+		page = malloc(sizeof(*page));
+		page->content_hash = hash;
+		page->holder_count = 0;
+		memcpy(page->content, content, MEMORY_PAGE_SIZE);
+		page->next_in_bucket = buckets[hash % BUCKET_COUNT];
+		buckets[hash % BUCKET_COUNT] = page;
+		stored_size = stored_size + MEMORY_PAGE_SIZE;
+	}
+	page->holder_count = page->holder_count + 1;
+	return page;
+}
+
+/* takes @page out of the chain of its bucket */
+static void remove_from_bucket(struct stored_page *page)
+{
+	size_t bucket = page->content_hash % BUCKET_COUNT;
+	struct stored_page *previous;
+
+	if (buckets[bucket] == page) {
+		buckets[bucket] = page->next_in_bucket;
+		return;
+	}
+
+	/* find the page that comes just before it in the chain */
+	previous = buckets[bucket];
+	while (previous->next_in_bucket != page)
+		previous = previous->next_in_bucket;
+	previous->next_in_bucket = page->next_in_bucket;
+}
+
+/* store_drop - gives back one hold on @page; frees it if that was the last */
+void store_drop(struct stored_page *page)
+{
+	page->holder_count = page->holder_count - 1;
+	if (page->holder_count > 0)
+		return;
+
+	remove_from_bucket(page);
+	free(page);
+	stored_size = stored_size - MEMORY_PAGE_SIZE;
+}
+
 /* store_content - the bytes of a stored page */
 const char *store_content(const struct stored_page *page)
 {

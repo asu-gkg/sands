@@ -17,6 +17,8 @@ struct stored_page;
 
 /* keeps the MEMORY_PAGE_SIZE bytes at @content and returns the stored page */
 struct stored_page *store_put(const void *content);
+/* gives back one hold on @page; it is freed when no hold is left */
+void store_drop(struct stored_page *page);
 /* the bytes of a stored page */
 const char *store_content(const struct stored_page *page);
 /* how many bytes the store holds now */
