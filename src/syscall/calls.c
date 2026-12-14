@@ -155,6 +155,21 @@ static long handle_futex(int request)
 }
 
 /* fcntl: of its many requests we do the duplications; the rest do nothing */
+/* how many milliseconds a waiting time is; -1, "for ever", if there is none */
+static int timeval_in_ms(const struct timeval *time)
+{
+	if (time == NULL)
+		return -1;
+	return time->tv_sec * 1000 + time->tv_usec / 1000;
+}
+
+static int timespec_in_ms(const struct timespec *time)
+{
+	if (time == NULL)
+		return -1;
+	return time->tv_sec * 1000 + time->tv_nsec / 1000000;
+}
+
 /* fcntl(F_SETFL): changes the flags, but not "opened to read or write" */
 static void set_status_flags(struct open_file *file, int flags)
 {
@@ -299,6 +314,19 @@ long calls_handle(long number, const long *arguments)
 	case SYS_dup2:
 	case SYS_dup3:
 		return call_duplicate(arguments[0], arguments[1]);
+	case SYS_select:
+		return call_select(arguments[0], (fd_set *)arguments[1],
+				   (fd_set *)arguments[2],
+				   (fd_set *)arguments[3],
+				   timeval_in_ms((void *)arguments[4]));
+	case SYS_pselect6:
+		return call_select(arguments[0], (fd_set *)arguments[1],
+				   (fd_set *)arguments[2],
+				   (fd_set *)arguments[3],
+				   timespec_in_ms((void *)arguments[4]));
+	case SYS_ppoll:
+		return call_poll((struct pollfd *)arguments[0], arguments[1],
+				 timespec_in_ms((void *)arguments[2]));
 	case SYS_poll:
 		return call_poll((struct pollfd *)arguments[0], arguments[1],
 				 arguments[2]);
