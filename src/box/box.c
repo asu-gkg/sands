@@ -100,9 +100,9 @@ int box_load(const char *path)
 }
 
 /* box_run - gives every thread in the box one turn */
-void box_run(void)
+bool box_run(void)
 {
-	thread_run_round();
+	return thread_run_round() > 0;
 }
 
 /* box_commit - saves the paused guest: every thread and all the data */

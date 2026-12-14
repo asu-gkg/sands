@@ -49,5 +49,5 @@ void thread_exit(void);
 size_t thread_area_size(void);
 /* tells the threads where that memory is; it must start out as all zeroes */
 void thread_area_init(void *memory);
-/* gives every thread one turn, then returns */
-void thread_run_round(void);
+/* gives every thread one turn; returns how many threads had one */
+int thread_run_round(void);

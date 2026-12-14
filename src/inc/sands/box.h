@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 struct snap;	/* a saved copy of the box: every thread and all the data */
@@ -17,7 +18,8 @@ void *box_mem(void);
  * program takes the place of the data that box_mem() returns.
  */
 int box_load(const char *path);
-void box_run(void);
+/* gives every thread one turn; returns false if there was no thread left */
+bool box_run(void);
 /* returns NULL, and changes nothing, if the storage limit does not allow it */
 struct snap *box_commit(void);
 void box_checkout(struct snap *snap);

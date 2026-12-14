@@ -61,9 +61,10 @@ void thread_area_init(void *memory)
 }
 
 /* thread_run_round - gives every runnable thread one turn, in table order */
-void thread_run_round(void)
+int thread_run_round(void)
 {
 	struct thread *thread;
+	int turn_count = 0;
 	int thread_id;
 
 	for (thread_id = 0; thread_id < THREAD_MAX; thread_id++) {
@@ -72,7 +73,9 @@ void thread_run_round(void)
 			continue;
 		area->running_thread = thread_id;
 		switch_stacks(&host_stack_pointer, thread->stack_pointer);
+		turn_count = turn_count + 1;
 	}
+	return turn_count;
 }
 
 /* thread_yield - pauses the caller on its own stack and resumes the host */
