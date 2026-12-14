@@ -20,7 +20,11 @@ size_t process_state_size(void);
 /* tells the process where that memory is; it must start out as all zeroes */
 void process_init(void *state_memory);
 
-/* the heap starts empty at @start and may grow up to @limit */
+/*
+ * The program's own memory lies between @start and @limit. The heap starts
+ * empty at @start and grows upwards. Mapped memory (see below) is taken from
+ * @limit downwards. The two may not meet.
+ */
 void process_set_heap(void *start, void *limit);
 /*
  * Moves the end of the heap to @wanted, if that lies between its start and
@@ -28,6 +32,15 @@ void process_set_heap(void *start, void *limit);
  * system call does.
  */
 void *process_move_heap_end(void *wanted);
+
+/*
+ * Mapped memory: whole pages of zeroes that a program asks for one piece at
+ * a time, usually for large allocations. This is what "mmap" gives out.
+ * Returns the start of @size bytes, or NULL if there is no room.
+ */
+void *process_map_memory(size_t size);
+/* takes @size bytes at @start back; this is what "munmap" does */
+void process_unmap_memory(void *start, size_t size);
 
 /* how many files a program can have open at once */
 #define PROCESS_MOST_OPEN_FILES	64

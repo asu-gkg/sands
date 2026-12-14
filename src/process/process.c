@@ -7,12 +7,13 @@
 #include <string.h>
 
 #include <sands/fs.h>
+#include <sands/memory.h>
 #include <sands/process.h>
 
 struct process_state {
 	char	*heap_start;
 	char	*heap_end;	/* the heap is [heap_start, heap_end) */
-	char	*heap_limit;	/* heap_end may not pass this */
+	char	*mapped_start;	/* mapped memory is [mapped_start, limit) */
 	struct open_file open_files[PROCESS_MOST_OPEN_FILES];
 	int	current_directory;	/* where relative paths start from */
 };
@@ -42,7 +43,7 @@ void process_set_heap(void *start, void *limit)
 {
 	state->heap_start = start;
 	state->heap_end = start;
-	state->heap_limit = limit;
+	state->mapped_start = limit;
 }
 
 /* process_move_heap_end - moves the end of the heap if @wanted is allowed */
@@ -50,7 +51,7 @@ void *process_move_heap_end(void *wanted)
 {
 	char *new_end = wanted;
 
-	if (new_end < state->heap_start || new_end > state->heap_limit)
+	if (new_end < state->heap_start || new_end > state->mapped_start)
 		return state->heap_end;
 
 	/* memory given back must read as zeroes if the heap grows again */
@@ -109,4 +110,37 @@ int process_current_directory(void)
 void process_set_current_directory(int number)
 {
 	state->current_directory = number;
+}
+
+/* returns @size made larger, if need be, to fill whole pages */
+static size_t in_whole_pages(size_t size)
+{
+	size_t page_count = size / MEMORY_PAGE_SIZE;
+
+	if (size % MEMORY_PAGE_SIZE != 0)
+		page_count = page_count + 1;
+	return page_count * MEMORY_PAGE_SIZE;
+}
+
+/* process_map_memory - takes pages of zeroes from just below the last piece */
+void *process_map_memory(size_t size)
+{
+	size = in_whole_pages(size);
+	if (size > (size_t)(state->mapped_start - state->heap_end))
+		return NULL;
+	state->mapped_start = state->mapped_start - size;
+	return state->mapped_start;
+}
+
+/* process_unmap_memory - takes a piece of mapped memory back */
+void process_unmap_memory(void *start, size_t size)
+{
+	char *piece = start;
+
+	size = in_whole_pages(size);
+	/* whoever gets this memory next must find zeroes in it */
+	memset(piece, 0, size);
+	/* only the lowest piece can be handed out again; others stay unused */
+	if (piece == state->mapped_start)
+		state->mapped_start = state->mapped_start + size;
 }
