@@ -149,3 +149,19 @@ long call_describe_path(const char *path, struct stat *description)
 	describe(number, description);
 	return 0;
 }
+
+/* unlink and rmdir: removes the file or empty directory at @path */
+long call_delete(const char *path)
+{
+	return fs_delete(path);
+}
+
+/* mkdir: makes a directory at @path */
+long call_make_directory(const char *path)
+{
+	int number = fs_create_directory(path);
+
+	if (number < 0)
+		return number;
+	return 0;
+}

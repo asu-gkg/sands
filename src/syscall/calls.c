@@ -88,6 +88,15 @@ long calls_handle(long number, const long *arguments)
 		return handle_newfstatat(arguments[0],
 					 (const char *)arguments[1],
 					 (void *)arguments[2]);
+	case SYS_unlink:
+	case SYS_rmdir:
+		return call_delete((const char *)arguments[0]);
+	case SYS_unlinkat:
+		return call_delete((const char *)arguments[1]);
+	case SYS_mkdir:
+		return call_make_directory((const char *)arguments[0]);
+	case SYS_mkdirat:
+		return call_make_directory((const char *)arguments[1]);
 
 	/* other calls on the terminal are done by Linux */
 	case SYS_writev:

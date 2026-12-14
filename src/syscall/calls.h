@@ -22,3 +22,5 @@ long call_write(int descriptor, const void *buffer, size_t count);
 long call_seek(int descriptor, long offset, int from);
 long call_describe_open(int descriptor, struct stat *description);
 long call_describe_path(const char *path, struct stat *description);
+long call_delete(const char *path);
+long call_make_directory(const char *path);
