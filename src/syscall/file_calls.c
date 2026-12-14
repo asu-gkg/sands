@@ -6,6 +6,7 @@
  */
 
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -187,4 +188,52 @@ long call_current_directory(char *path, size_t size)
 	if (result < 0)
 		return result;
 	return strlen(path) + 1;
+}
+
+/* how Linux lays out one name when a program lists a directory */
+struct listed_name {
+	unsigned long	number;
+	long		next_position;
+	unsigned short	record_size;	/* of this whole record, name included */
+	unsigned char	kind;		/* DT_DIR or DT_REG */
+	char		name[];
+};
+
+/* getdents64: fills @buffer with the next names of an open directory */
+long call_list_directory(int descriptor, char *buffer, size_t size)
+{
+	struct open_file *file = process_open_file(descriptor);
+	struct listed_name *listed;
+	char name[FS_NAME_SIZE];
+	size_t used = 0;
+	size_t position, record_size;
+	int number;
+
+	if (file == NULL || file->is_terminal)
+		return -EBADF;
+	for (;;) {
+		position = file->position;
+		number = fs_next_entry(file->number, &position, name);
+		if (number <= 0)
+			break;
+		/* records must start at multiples of 8 bytes */
+		record_size = sizeof(*listed) + strlen(name) + 1;
+		record_size = record_size + 8 - record_size % 8;
+		if (used + record_size > size)
+			break;		/* the rest comes with the next call */
+
+		listed = (struct listed_name *)(buffer + used);
+		listed->number = number;
+		listed->next_position = position;
+		listed->record_size = record_size;
+		listed->kind = DT_REG;
+		if (fs_kind_of(number) == FS_DIRECTORY)
+			listed->kind = DT_DIR;
+		strcpy(listed->name, name);
+		used = used + record_size;
+		file->position = position;
+	}
+	if (number < 0)
+		return number;
+	return used;
 }
