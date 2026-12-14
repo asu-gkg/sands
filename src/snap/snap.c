@@ -199,18 +199,49 @@ static bool is_unchanged(size_t page_number)
 		      MEMORY_PAGE_SIZE) == 0;
 }
 
-/*
- * Stores the pages changed since the current snapshot; needs the lock.
- * A page that was written but holds what it held before is left out.
- */
-static struct snap *take(void)
+/* room for one hash for each page, made once like page_list() */
+static uint64_t *hash_list(void)
 {
-	size_t *dirty_pages = page_list();
-	size_t dirty_count = memory_list_dirty_pages(dirty_pages);
+	static uint64_t *list;
+
+	if (list == NULL)
+		list = malloc(memory_page_count() * sizeof(uint64_t));
+	return list;
+}
+
+/*
+ * Lists the pages that differ from the current snapshot, with the hash of
+ * what each holds now. A page that was written but holds what it held
+ * before is left out. This is the long part of taking a snapshot, and it
+ * needs no lock: it reads only this process's memory and its snapshot.
+ */
+static size_t list_changed_pages(size_t *page_numbers, uint64_t *hashes)
+{
+	size_t dirty_count = memory_list_dirty_pages(page_numbers);
+	size_t changed_count = 0;
+	size_t i;
+
+	for (i = 0; i < dirty_count; i++) {
+		if (is_unchanged(page_numbers[i]))
+			continue;
+		page_numbers[changed_count] = page_numbers[i];
+		hashes[changed_count] =
+			store_hash_content(memory_page(page_numbers[i]));
+		changed_count = changed_count + 1;
+	}
+	return changed_count;
+}
+
+/*
+ * Makes a snapshot that stores the @count pages listed, whose hashes are
+ * @hashes; needs the lock.
+ */
+static struct snap *take(const size_t *changed_pages, const uint64_t *hashes,
+			 size_t count)
+{
 	struct snap *snap = shared_alloc(sizeof(*snap));
 	unsigned long maker = index_new_maker(last_index_maker);
 	struct stored_page *stored;
-	size_t page_number;
 	size_t i;
 
 	snap->parent = current_snap;
@@ -218,39 +249,41 @@ static struct snap *take(void)
 		snap->index = index_share(current_snap->index);
 	hold(snap->parent);
 	hold(snap);	/* for the caller, until snap_release() */
-	snap->page_numbers = shared_alloc(dirty_count * sizeof(size_t));
-	snap->pages = shared_alloc(dirty_count * sizeof(struct stored_page *));
+	snap->page_numbers = shared_alloc(count * sizeof(size_t));
+	snap->pages = shared_alloc(count * sizeof(struct stored_page *));
 
-	for (i = 0; i < dirty_count; i++) {
-		page_number = dirty_pages[i];
-		if (is_unchanged(page_number))
-			continue;
-		stored = store_put(memory_page(page_number));
+	for (i = 0; i < count; i++) {
+		stored = store_put_hashed(memory_page(changed_pages[i]),
+					  hashes[i]);
 		if (stored == NULL) {
 			/* the store is full: undo; the memory stays as it was */
 			unhold(snap);
 			return NULL;
 		}
-		snap->page_numbers[snap->page_count] = page_number;
-		snap->pages[snap->page_count] = stored;
+		snap->page_numbers[i] = changed_pages[i];
+		snap->pages[i] = stored;
 		snap->page_count = snap->page_count + 1;
-		index_set(&snap->index, page_number, stored, maker);
+		index_set(&snap->index, changed_pages[i], stored, maker);
 	}
-
-	/* the memory now equals this snapshot, with nothing written since */
 	set_current_snap(snap);
-	memory_clear_listed();
 	return snap;
 }
 
 /* snap_take - takes a snapshot of the memory as it is now */
 struct snap *snap_take(void)
 {
+	size_t *changed_pages = page_list();
+	uint64_t *hashes = hash_list();
+	size_t count = list_changed_pages(changed_pages, hashes);
 	struct snap *snap;
 
 	shared_lock();
-	snap = take();
+	snap = take(changed_pages, hashes, count);
 	shared_unlock();
+
+	/* the memory now equals this snapshot, with nothing written since */
+	if (snap != NULL)
+		memory_clear_listed();
 	return snap;
 }
 
@@ -381,6 +414,11 @@ static const struct index_node *index_of(const struct snap *snap)
  * Only some pages can differ from @target: those written since the current
  * snapshot, and those that the current snapshot and @target hold
  * differently. The two indexes tell the latter without a search.
+ *
+ * The pages are copied without the lock, so that several processes can
+ * check out at the same time. That is safe: the caller holds @target and
+ * this process holds the current snapshot, so neither can be freed, and
+ * the index and the pages of a finished snapshot never change.
  */
 void snap_restore(struct snap *target)
 {
@@ -388,7 +426,6 @@ void snap_restore(struct snap *target)
 	size_t count;
 	size_t i;
 
-	shared_lock();
 	count = memory_list_dirty_pages(page_numbers);
 	count = index_list_differences(index_of(current_snap),
 				       index_of(target), page_numbers, count);
@@ -396,9 +433,10 @@ void snap_restore(struct snap *target)
 		restore_page(target, page_numbers[i]);
 
 	/* the memory now equals @target, with nothing written since */
+	shared_lock();
 	set_current_snap(target);
-	memory_clear_written(page_numbers, count);
 	shared_unlock();
+	memory_clear_written(page_numbers, count);
 }
 
 /* snap_describe - writes one hash per page of the memory as it was at @snap */
