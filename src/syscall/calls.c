@@ -264,7 +264,7 @@ long calls_handle(long number, const long *arguments)
 	case SYS_fsync:
 		return 0;	/* nothing to do, and that is fine */
 	case SYS_umask:
-		return 022;	/* the usual setting for new files' permissions */
+		return 022;	/* the usual permissions setting */
 	case SYS_socket:
 		return -EAFNOSUPPORT;	/* the box has no network */
 	case SYS_symlink:

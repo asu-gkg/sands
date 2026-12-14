@@ -69,7 +69,7 @@ struct open_file {
 	int		holder_count;	/* its descriptors; 0 if unused */
 	enum open_kind	kind;
 	bool		appends;	/* every write goes to the end */
-	int		open_flags;	/* how it was opened: to read, to write */
+	int		open_flags;	/* opened to read, to write, ... */
 	/* the file's number, the pipe's number, or the terminal's descriptor */
 	int		number;
 	size_t		position;	/* of the next read or write */
