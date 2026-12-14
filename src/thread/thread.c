@@ -17,6 +17,7 @@
 enum thread_state {
 	THREAD_UNUSED = 0,	/* this entry of the table is free */
 	THREAD_RUNNABLE,		/* this thread wants another turn */
+	THREAD_ASLEEP,		/* this thread waits for thread_wake() */
 };
 
 /* these two are in switch.S */
@@ -188,4 +189,26 @@ void thread_set_fs_base(unsigned long address)
 unsigned long thread_fs_base(void)
 {
 	return area->threads[area->running_thread].fs_base;
+}
+
+/* thread_self - the id of the calling thread */
+int thread_self(void)
+{
+	return area->running_thread;
+}
+
+/* thread_sleep - the caller gets no more turns until it is woken */
+void thread_sleep(void)
+{
+	area->threads[area->running_thread].state = THREAD_ASLEEP;
+	thread_yield();
+}
+
+/* thread_wake - lets thread @thread_id have turns again */
+void thread_wake(int thread_id)
+{
+	struct thread *thread = &area->threads[thread_id];
+
+	if (thread->state == THREAD_ASLEEP)
+		thread->state = THREAD_RUNNABLE;
 }

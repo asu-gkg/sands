@@ -41,6 +41,17 @@ void thread_yield(void);
 /* ends the calling thread; returning from its function does the same */
 void thread_exit(void);
 
+/* the id of the calling thread */
+int thread_self(void);
+/*
+ * Puts the calling thread to sleep: it gets no more turns until another
+ * thread calls thread_wake() with its id. A thread that waits for something
+ * checks for it, sleeps if it is not there yet, and checks again on waking.
+ */
+void thread_sleep(void);
+/* lets thread @thread_id have turns again; harmless if it is not asleep */
+void thread_wake(int thread_id);
+
 /*
  * For the box itself. Code inside the box must not call these.
  */
