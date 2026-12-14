@@ -9,8 +9,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -21,10 +23,33 @@
 
 #include "calls.h"
 
+/*
+ * A few paths do not name files but services that programs expect from
+ * the operating system. Returns true, and what to open, if @path is one.
+ */
+static bool is_device(const char *path, enum open_kind *kind)
+{
+	if (strcmp(path, "/dev/urandom") == 0 ||
+	    strcmp(path, "/dev/random") == 0) {
+		*kind = OPEN_RANDOM;
+		return true;
+	}
+	if (strcmp(path, "/dev/null") == 0) {
+		*kind = OPEN_NOTHING;
+		return true;
+	}
+	return false;
+}
+
 /* open: returns a descriptor for the file at @path, creating it if asked */
 long call_open(const char *path, int flags)
 {
-	int number = fs_lookup(process_current_directory(), path);
+	enum open_kind device;
+	int number;
+
+	if (is_device(path, &device))
+		return process_open(device, 0, false);
+	number = fs_lookup(process_current_directory(), path);
 
 	if (number >= 0 && (flags & O_CREAT) && (flags & O_EXCL))
 		return -EEXIST;		/* a new file was wanted */
@@ -58,6 +83,10 @@ long call_read(int descriptor, void *buffer, size_t count)
 		return read(file->number, buffer, count);
 	if (file->kind == OPEN_PIPE_READER)
 		return pipe_read(file->number, buffer, count);
+	if (file->kind == OPEN_RANDOM)
+		return getrandom(buffer, count, 0);
+	if (file->kind == OPEN_NOTHING)
+		return 0;
 	if (file->kind == OPEN_PIPE_WRITER)
 		return -EBADF;
 
@@ -82,6 +111,8 @@ long call_write(int descriptor, const void *buffer, size_t count)
 	}
 	if (file->kind == OPEN_PIPE_WRITER)
 		return pipe_write(file->number, buffer, count);
+	if (file->kind == OPEN_RANDOM || file->kind == OPEN_NOTHING)
+		return count;
 	if (file->kind == OPEN_PIPE_READER)
 		return -EBADF;
 
@@ -146,9 +177,12 @@ long call_describe_open(int descriptor, struct stat *description)
 		return 0;
 	}
 	if (file->kind != OPEN_FILE) {
-		/* a pipe: all a program needs to know is that it is one */
+		/* all a program needs to know is which kind of thing it is */
 		memset(description, 0, sizeof(*description));
-		description->st_mode = S_IFIFO | 0600;
+		description->st_mode = S_IFCHR | 0666;
+		if (file->kind == OPEN_PIPE_READER ||
+		    file->kind == OPEN_PIPE_WRITER)
+			description->st_mode = S_IFIFO | 0600;
 		return 0;
 	}
 	describe(file->number, description);
