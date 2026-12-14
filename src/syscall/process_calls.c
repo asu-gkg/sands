@@ -2,10 +2,11 @@
  * process_calls.c - the system calls that start, replace and collect
  * programs
  *
- * There is no "fork" here: a process cannot be duplicated. What works is
- * the other way programs start programs: make a child that borrows the
- * parent's memory for a moment, and have it replace itself with a new
- * program at once. The parent waits until the child has done so.
+ * A process cannot be duplicated: there is one memory. What works is to
+ * make a child that borrows the parent's memory for a moment and then
+ * replaces itself with a new program; the parent waits until it has. For
+ * "fork", which promises the parent an untouched memory, the parent's
+ * memory is saved before the child runs and put back afterwards.
  */
 
 #define _GNU_SOURCE
@@ -13,13 +14,18 @@
 #include <string.h>
 #include <sys/wait.h>
 
+#include <sands/fs.h>
 #include <sands/process.h>
 #include <sands/program.h>
 
 #include "calls.h"
 
-/* vfork, and clone asked to act like it: a child on the caller's memory */
-long call_spawn_child(unsigned long child_stack)
+/*
+ * vfork, and clone asked to act like it: a child on the caller's memory.
+ * With @keeps_parent_memory, as for fork, the caller's memory is saved
+ * first and put back when the child stops using it.
+ */
+long call_spawn_child(unsigned long child_stack, bool keeps_parent_memory)
 {
 	struct thread_registers registers;
 	int child = process_create(process_self());
@@ -27,6 +33,12 @@ long call_spawn_child(unsigned long child_stack)
 
 	if (child < 0)
 		return child;
+	calls_trapped_registers(&registers);
+	if (keeps_parent_memory &&
+	    process_save_for(child, registers.rsp) < 0) {
+		process_discard(child);
+		return -ENOMEM;
+	}
 
 	/* the child goes on from this very call, and is told "0" */
 	calls_trapped_registers(&registers);
@@ -88,13 +100,22 @@ long call_execute(const char *path, const char *const *arguments,
 	strncpy(path_copy, path, sizeof(path_copy) - 1);
 	strings.argument_count = gather(arguments, strings.arguments, &used);
 	strings.variable_count = gather(variables, strings.variables, &used);
-
-	if (!program_load(process_self(), process_current_directory(),
-			  path_copy, &strings, &start))
+	if (fs_lookup(process_current_directory(), path_copy) < 0)
 		return -ENOENT;
 
+	/*
+	 * A waiting parent may go on now. This comes before loading,
+	 * because a forked child keeps its parent's saved memory in the
+	 * very space that its new program is loaded into.
+	 */
+	process_return_loan();
+	if (!program_load(process_self(), process_current_directory(),
+			  path_copy, &strings, &start)) {
+		/* too late to report: the old program is no longer ours */
+		process_exit(127);
+		thread_exit();
+	}
 	process_close_marked();
-	process_return_loan();	/* a waiting parent may go on now */
 	thread_set_fs_base(0);
 	thread_restart_at(start.entry, start.startup_words, start.word_count);
 	return 0;	/* not reached */

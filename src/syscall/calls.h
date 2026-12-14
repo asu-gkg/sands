@@ -5,6 +5,7 @@
 #pragma once
 
 #include <poll.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <sys/stat.h>
 
@@ -45,7 +46,7 @@ long call_rename(const char *old_path, const char *new_path);
 long call_list_directory(int descriptor, char *buffer, size_t size);
 
 /* the calls on processes, in process_calls.c */
-long call_spawn_child(unsigned long child_stack);
+long call_spawn_child(unsigned long child_stack, bool keeps_parent_memory);
 long call_execute(const char *path, const char *const *arguments,
 		  const char *const *variables);
 long call_wait(int *status_out, int options);

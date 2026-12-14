@@ -84,12 +84,19 @@ static long handle_mmap(const long *arguments)
 	return (long)memory;
 }
 
-/* clone: we can only make the kind of child that vfork makes */
+/*
+ * clone: makes a child process. Asked for one that shares the caller's
+ * memory (as vfork does), that is what it gets. Asked for a copy of the
+ * caller (as fork does), the child borrows the caller's memory too, but
+ * the caller's memory is saved and put back. New threads are refused.
+ */
 static long handle_clone(unsigned long flags, unsigned long child_stack)
 {
-	if ((flags & CLONE_VM) && (flags & CLONE_VFORK))
-		return call_spawn_child(child_stack);
-	return -ENOSYS;		/* a real copy of the process: not possible */
+	if (flags & CLONE_THREAD)
+		return -ENOSYS;
+	if (flags & CLONE_VM)
+		return call_spawn_child(child_stack, false);
+	return call_spawn_child(child_stack, true);
 }
 
 /* close_range: closes every descriptor from @first to @last */
@@ -202,7 +209,9 @@ long calls_handle(long number, const long *arguments)
 
 	/* calls that start, replace and collect programs */
 	case SYS_vfork:
-		return call_spawn_child(0);
+		return call_spawn_child(0, false);
+	case SYS_fork:
+		return call_spawn_child(0, true);
 	case SYS_clone:
 		return handle_clone(arguments[0], arguments[1]);
 	case SYS_clone3:
@@ -298,6 +307,8 @@ long calls_handle(long number, const long *arguments)
 		return -EAFNOSUPPORT;	/* the box has no network */
 	case SYS_epoll_create1:
 		return -ENOSYS;	/* programs then fall back to poll */
+	case SYS_sendfile:
+		return -EINVAL;	/* programs then copy with read and write */
 	case SYS_symlink:
 	case SYS_symlinkat:
 	case SYS_link:
