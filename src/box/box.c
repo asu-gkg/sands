@@ -44,11 +44,11 @@ void *box_mem(void)
 /* box_load - loads the executable at @path and starts a thread in it */
 int box_load(const char *path)
 {
-	void *entry = loader_load(path, box_mem(), DATA_SIZE);
+	struct loaded_program program;
 
-	if (entry == NULL)
+	if (!loader_load(path, box_mem(), DATA_SIZE, &program))
 		return -1;
-	return thread_spawn_at(entry);
+	return thread_spawn_at(program.entry);
 }
 
 /* box_run - gives every thread in the box one turn */

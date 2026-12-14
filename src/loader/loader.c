@@ -45,9 +45,12 @@ static bool load_segment(int file, const Elf64_Phdr *segment, void *where,
 	return read_at(file, destination, segment->p_filesz, segment->p_offset);
 }
 
-/* loads every segment that the header's table marks as needed in memory */
+/*
+ * Loads every segment that the header's table marks as needed in memory.
+ * Sets @size to how far the program reaches into the memory at @where.
+ */
 static bool load_segments(int file, const Elf64_Ehdr *header, void *where,
-			  size_t room)
+			  size_t room, size_t *size)
 {
 	Elf64_Phdr segment;
 	off_t entry_offset;
@@ -61,25 +64,34 @@ static bool load_segments(int file, const Elf64_Ehdr *header, void *where,
 			continue;
 		if (!load_segment(file, &segment, where, room))
 			return false;
+		if (segment.p_vaddr + segment.p_memsz > *size)
+			*size = segment.p_vaddr + segment.p_memsz;
 	}
 	return true;
 }
 
 /* loader_load - loads the executable at @path into the memory at @where */
-void *loader_load(const char *path, void *where, size_t room)
+bool loader_load(const char *path, void *where, size_t room,
+		 struct loaded_program *program)
 {
 	Elf64_Ehdr header;
 	int file = open(path, O_RDONLY);
 	bool loaded;
 
 	if (file < 0)
-		return NULL;
+		return false;
+	program->size = 0;
 	loaded = read_at(file, &header, sizeof(header), 0) &&
 		 can_load(&header) &&
-		 load_segments(file, &header, where, room);
+		 load_segments(file, &header, where, room, &program->size);
 	close(file);
-
 	if (!loaded)
-		return NULL;
-	return (char *)where + header.e_entry;
+		return false;
+
+	program->entry = (char *)where + header.e_entry;
+	/* the first segment holds the start of the file, table included */
+	program->segment_table = (char *)where + header.e_phoff;
+	program->segment_count = header.e_phnum;
+	program->segment_entry_size = header.e_phentsize;
+	return true;
 }
