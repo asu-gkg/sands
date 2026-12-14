@@ -222,6 +222,12 @@ size_t box_stored_size(void)
 	return snap_total_stored_size();
 }
 
+/* box_shared_size - bytes of shared memory used for all the snapshots */
+size_t box_shared_size(void)
+{
+	return shared_used_size();
+}
+
 /* box_set_storage_limit - sets the most bytes the snapshots may store */
 void box_set_storage_limit(size_t bytes)
 {

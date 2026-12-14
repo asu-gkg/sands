@@ -25,6 +25,11 @@ void shared_lock(void);
 /* gives the lock back */
 void shared_unlock(void);
 
+/*
+ * how many bytes of shared memory were ever handed out: the stored pages
+ * and everything kept about them
+ */
+size_t shared_used_size(void);
 /* returns @size bytes of shared memory, all zeroes; needs the lock */
 void *shared_alloc(size_t size);
 /* gives memory from shared_alloc() back; needs the lock */

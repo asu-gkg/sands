@@ -372,7 +372,9 @@ int main(int argument_count, char **arguments)
 	start_ms = now_ms();
 	serve_with(atoi(arguments[5]));
 	report(now_ms() - start_ms);
-	printf("all agents together: %zu MB of snapshots\n",
-	       box_stored_size() / (1024 * 1024));
+	printf("all agents together: %zu MB of pages in snapshots, "
+	       "%zu MB with all that is kept about them\n",
+	       box_stored_size() / (1024 * 1024),
+	       box_shared_size() / (1024 * 1024));
 	return 0;
 }

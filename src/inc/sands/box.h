@@ -89,5 +89,11 @@ size_t box_size(void);
 size_t box_snap_size(const struct snap *snap);
 /* how many bytes all the snapshots not yet freed store together */
 size_t box_stored_size(void);
+/*
+ * how many bytes of memory the snapshots take in all: what they store, and
+ * what is kept to find it again (the most this ever was, as memory given
+ * back is kept for the next snapshots)
+ */
+size_t box_shared_size(void);
 /* sets the most bytes the snapshots may store; 0, the default, is no limit */
 void box_set_storage_limit(size_t bytes);

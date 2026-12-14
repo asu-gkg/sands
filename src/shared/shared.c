@@ -7,6 +7,7 @@
  */
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -14,7 +15,7 @@
 #include <sands/shared.h>
 
 /* address space set aside; real memory is only used for what is touched */
-#define REGION_SIZE	(8UL * 1024 * 1024 * 1024)
+#define REGION_SIZE	(64UL * 1024 * 1024 * 1024)
 
 /* blocks are handed out in multiples of BLOCK_UNIT bytes */
 #define BLOCK_UNIT	64
@@ -146,12 +147,20 @@ static struct block_header *take_block(size_t unit_count)
 		return (struct block_header *)returned;
 	}
 
-	if (region->used_size + unit_count * BLOCK_UNIT > REGION_SIZE)
+	if (region->used_size + unit_count * BLOCK_UNIT > REGION_SIZE) {
+		fputs("sands: the shared memory is full\n", stderr);
 		abort();
+	}
 	block = (struct block_header *)((char *)region + region->used_size);
 	region->used_size = region->used_size + unit_count * BLOCK_UNIT;
 	make_ready(region->used_size);
 	return block;
+}
+
+/* shared_used_size - bytes of the region that were ever handed out */
+size_t shared_used_size(void)
+{
+	return region->used_size;
 }
 
 /* shared_alloc - returns @size bytes of shared memory, all zeroes */
