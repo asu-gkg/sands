@@ -15,7 +15,12 @@
 #include <sands/shared.h>
 #include <sands/store.h>
 
-#define BUCKET_COUNT	512
+/*
+ * Stored pages are found by their hash in a table of this many buckets.
+ * With far more buckets than pages, a bucket holds one page or none. The
+ * table takes 8 MB of address space, and real memory only where used.
+ */
+#define BUCKET_COUNT	(1024 * 1024)
 
 struct stored_page {
 	struct stored_page	*next_in_bucket;
