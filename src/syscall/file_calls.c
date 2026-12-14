@@ -276,3 +276,29 @@ long call_duplicate(int descriptor, int wanted)
 {
 	return process_duplicate(descriptor, wanted);
 }
+
+/* pread64: reads from a given offset, leaving the file's position alone */
+long call_read_at(int descriptor, void *buffer, size_t count, size_t offset)
+{
+	struct open_file *file = process_open_file(descriptor);
+
+	if (file == NULL || file->kind != OPEN_FILE)
+		return -EBADF;
+	return fs_read_at(file->number, buffer, count, offset);
+}
+
+/* access: tells whether there is a file at @path */
+long call_check_path(const char *path)
+{
+	int number = fs_lookup(process_current_directory(), path);
+
+	if (number < 0)
+		return number;
+	return 0;
+}
+
+/* fcntl(F_DUPFD): a second descriptor, numbered @lowest or higher */
+long call_duplicate_from(int descriptor, int lowest)
+{
+	return process_duplicate_from(descriptor, lowest);
+}

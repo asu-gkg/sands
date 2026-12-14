@@ -4,12 +4,16 @@
 
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <asm/prctl.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include <sands/fs.h>
 #include <sands/process.h>
 #include <sands/thread.h>
 
@@ -48,17 +52,57 @@ static long handle_newfstatat(int descriptor, const char *path,
 	return call_describe_path(path, description);
 }
 
-/* mmap: we only give out fresh memory that is not tied to a file */
-static long handle_mmap(size_t size, int flags)
+/*
+ * mmap: gives the program memory, either fresh or at an address it names,
+ * and either empty or filled with a stretch of an open file. The file's
+ * bytes are copied: later changes to the memory do not reach the file.
+ */
+static long handle_mmap(const long *arguments)
 {
-	void *memory;
+	char *memory = (char *)arguments[0];
+	size_t size = arguments[1];
+	int flags = arguments[3];
+	struct open_file *file = process_open_file(arguments[4]);
+	size_t offset = arguments[5];
 
-	if (!(flags & MAP_ANONYMOUS))
-		return -ENODEV;	/* "that cannot be mapped" */
-	memory = process_map_memory(size);
-	if (memory == NULL)
-		return -ENOMEM;	/* "out of memory" */
+	if (flags & MAP_FIXED) {
+		/* the program chose the place, inside memory it already has */
+		memset(memory, 0, size);
+	} else {
+		memory = process_map_memory(size);
+		if (memory == NULL)
+			return -ENOMEM;	/* "out of memory" */
+	}
+	if (flags & MAP_ANONYMOUS)
+		return (long)memory;
+
+	if (file == NULL || file->kind != OPEN_FILE)
+		return -EBADF;
+	fs_read_at(file->number, memory, size, offset);
 	return (long)memory;
+}
+
+/*
+ * poll: asks which of some open files can be read or written right now.
+ * Files and the terminal always can, so we say yes to everything asked.
+ */
+static long handle_poll(struct pollfd *asked, long count)
+{
+	long i;
+
+	for (i = 0; i < count; i++)
+		asked[i].revents = asked[i].events & (POLLIN | POLLOUT);
+	return count;
+}
+
+/* fcntl: of its many requests we do the duplications; the rest do nothing */
+static long handle_fcntl(int descriptor, int request, long argument)
+{
+	if (request == F_DUPFD || request == F_DUPFD_CLOEXEC)
+		return call_duplicate_from(descriptor, argument);
+	if (process_open_file(descriptor) == NULL)
+		return -EBADF;
+	return 0;
 }
 
 /* arch_prctl: the only request we know is "set my FS register" */
@@ -113,6 +157,14 @@ long calls_handle(long number, const long *arguments)
 		return call_make_directory((const char *)arguments[1]);
 	case SYS_chdir:
 		return call_change_directory((const char *)arguments[0]);
+	case SYS_pread64:
+		return call_read_at(arguments[0], (void *)arguments[1],
+				    arguments[2], arguments[3]);
+	case SYS_access:
+		return call_check_path((const char *)arguments[0]);
+	case SYS_faccessat:
+	case SYS_faccessat2:
+		return call_check_path((const char *)arguments[1]);
 	case SYS_pipe:
 	case SYS_pipe2:
 		return call_make_pipe((int *)arguments[0]);
@@ -121,6 +173,10 @@ long calls_handle(long number, const long *arguments)
 	case SYS_dup2:
 	case SYS_dup3:
 		return call_duplicate(arguments[0], arguments[1]);
+	case SYS_poll:
+		return handle_poll((struct pollfd *)arguments[0], arguments[1]);
+	case SYS_fcntl:
+		return handle_fcntl(arguments[0], arguments[1], arguments[2]);
 	case SYS_rename:
 		return call_rename((const char *)arguments[0],
 				   (const char *)arguments[1]);
@@ -144,6 +200,8 @@ long calls_handle(long number, const long *arguments)
 	case SYS_getrandom:
 	case SYS_prlimit64:
 	case SYS_uname:
+	case SYS_time:
+	case SYS_gettimeofday:
 	case SYS_clock_gettime:
 		return pass_to_linux(number, arguments);
 
@@ -151,17 +209,32 @@ long calls_handle(long number, const long *arguments)
 	case SYS_brk:
 		return (long)process_move_heap_end((void *)arguments[0]);
 	case SYS_mmap:
-		return handle_mmap(arguments[1], arguments[3]);
+		return handle_mmap(arguments);
 	case SYS_munmap:
 		process_unmap_memory((void *)arguments[0], arguments[1]);
 		return 0;
 	case SYS_arch_prctl:
 		return handle_arch_prctl(arguments[0], arguments[1]);
 	case SYS_set_tid_address:
-		return 1;	/* the id of the calling thread: always 1 */
+	case SYS_getpid:
+	case SYS_gettid:
+		return 1;	/* the only process, and its only thread */
+	/* in the box every program runs as the one user, number 0 */
+	case SYS_getuid:
+	case SYS_geteuid:
+	case SYS_getgid:
+	case SYS_getegid:
+	case SYS_getppid:
+	case SYS_setuid:
+	case SYS_setgid:
+		return 0;
 	case SYS_set_robust_list:
 	case SYS_mprotect:
+	case SYS_rt_sigaction:
+	case SYS_rt_sigprocmask:
 		return 0;	/* nothing to do, and that is fine */
+	case SYS_socket:
+		return -EAFNOSUPPORT;	/* the box has no network */
 	case SYS_readlinkat:
 		return -ENOENT;	/* "no such file": there are no files yet */
 	case SYS_rseq:
