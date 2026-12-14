@@ -43,3 +43,6 @@ enum fs_kind {
 	FS_FILE,
 	FS_DIRECTORY,
 };
+
+/* sets up an empty file system in the @size bytes at @area (all zeroes) */
+void fs_init(void *area, size_t size);
