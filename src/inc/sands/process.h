@@ -46,3 +46,7 @@ int process_open(int number, bool appends);
 struct open_file *process_open_file(int descriptor);
 /* closes @descriptor; returns 0, or -EBADF if it was not open */
 int process_close(int descriptor);
+
+/* the directory that the program's relative paths start from */
+int process_current_directory(void);
+void process_set_current_directory(int number);

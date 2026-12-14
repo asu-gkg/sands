@@ -22,12 +22,12 @@
 /* open: returns a descriptor for the file at @path, creating it if asked */
 long call_open(const char *path, int flags)
 {
-	int number = fs_lookup(FS_TOP, path);
+	int number = fs_lookup(process_current_directory(), path);
 
 	if (number >= 0 && (flags & O_CREAT) && (flags & O_EXCL))
 		return -EEXIST;		/* a new file was wanted */
 	if (number == -ENOENT && (flags & O_CREAT))
-		number = fs_create_file(FS_TOP, path);
+		number = fs_create_file(process_current_directory(), path);
 	if (number < 0)
 		return number;
 
@@ -142,7 +142,7 @@ long call_describe_open(int descriptor, struct stat *description)
 /* stat: describes the file at @path */
 long call_describe_path(const char *path, struct stat *description)
 {
-	int number = fs_lookup(FS_TOP, path);
+	int number = fs_lookup(process_current_directory(), path);
 
 	if (number < 0)
 		return number;
@@ -153,15 +153,28 @@ long call_describe_path(const char *path, struct stat *description)
 /* unlink and rmdir: removes the file or empty directory at @path */
 long call_delete(const char *path)
 {
-	return fs_delete(FS_TOP, path);
+	return fs_delete(process_current_directory(), path);
 }
 
 /* mkdir: makes a directory at @path */
 long call_make_directory(const char *path)
 {
-	int number = fs_create_directory(FS_TOP, path);
+	int number = fs_create_directory(process_current_directory(), path);
 
 	if (number < 0)
 		return number;
+	return 0;
+}
+
+/* chdir: makes the directory at @path the one relative paths start from */
+long call_change_directory(const char *path)
+{
+	int number = fs_lookup(process_current_directory(), path);
+
+	if (number < 0)
+		return number;
+	if (fs_kind_of(number) != FS_DIRECTORY)
+		return -ENOTDIR;
+	process_set_current_directory(number);
 	return 0;
 }

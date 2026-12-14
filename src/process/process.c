@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <string.h>
 
+#include <sands/fs.h>
 #include <sands/process.h>
 
 struct process_state {
@@ -13,6 +14,7 @@ struct process_state {
 	char	*heap_end;	/* the heap is [heap_start, heap_end) */
 	char	*heap_limit;	/* heap_end may not pass this */
 	struct open_file open_files[PROCESS_MOST_OPEN_FILES];
+	int	current_directory;	/* where relative paths start from */
 };
 
 static struct process_state *state;
@@ -27,6 +29,7 @@ void process_init(void *state_memory)
 	int descriptor;
 
 	state = state_memory;
+	state->current_directory = FS_TOP;
 	/* a program starts with the terminal open as descriptors 0, 1, 2 */
 	for (descriptor = 0; descriptor <= 2; descriptor++) {
 		state->open_files[descriptor].in_use = true;
@@ -96,4 +99,14 @@ int process_close(int descriptor)
 		return -EBADF;		/* "that is not an open file" */
 	file->in_use = false;
 	return 0;
+}
+
+int process_current_directory(void)
+{
+	return state->current_directory;
+}
+
+void process_set_current_directory(int number)
+{
+	state->current_directory = number;
 }
