@@ -300,6 +300,24 @@ static void end_process(int id, int status)
 		thread_wake(process_number(process->parent)->thread);
 }
 
+/* process_kill - ends process @id from outside, as signal @signal does */
+int process_kill(int id, int signal)
+{
+	struct process *process;
+
+	if (id < 1 || id > PROCESS_MAX)
+		return -ESRCH;		/* "no such process" */
+	process = process_number(id);
+	if (!process->in_use || process->has_ended)
+		return -ESRCH;
+	/* a child that runs on this process's memory cannot outlive it */
+	if (process->borrower != 0)
+		process_kill(process->borrower, signal);
+	thread_end(process->thread);
+	end_process(id, -signal);
+	return 0;
+}
+
 /* process_exit - ends the calling process */
 void process_exit(int status)
 {

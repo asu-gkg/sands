@@ -122,13 +122,46 @@ long call_execute(const char *path, const char *const *arguments,
 }
 
 /* wait4: collects a child that has ended, and reports how it ended */
+/* how Linux packs "exited with this status" or "killed by this signal" */
+static int packed_status(int status)
+{
+	if (status < 0)
+		return -status;		/* the signal's number, as it is */
+	return (status & 0xff) << 8;
+}
+
 long call_wait(int *status_out, int options)
 {
 	int status = 0;
 	int child = process_wait(&status, (options & WNOHANG) == 0);
 
-	/* Linux packs "it exited, with this status" into one number so */
 	if (child > 0 && status_out != NULL)
-		*status_out = (status & 0xff) << 8;
+		*status_out = packed_status(status);
 	return child;
+}
+
+/* signals that do nothing to a program which has not asked for them */
+static bool is_ignored_signal(int signal)
+{
+	return signal == SIGCHLD || signal == SIGURG ||
+	       signal == SIGWINCH || signal == SIGCONT;
+}
+
+/*
+ * kill: sends a signal to a process. Programs in the box cannot handle
+ * signals yet, so every signal does what it does to a program that has
+ * not asked for it: most of them end the process.
+ */
+long call_kill(int process, int signal)
+{
+	int result;
+
+	if (signal == 0 || is_ignored_signal(signal))
+		return 0;
+	if (process <= 0)
+		return -ENOSYS;		/* groups of processes: not yet */
+	result = process_kill(process, signal);
+	if (result == 0 && process == process_self())
+		thread_exit();
+	return result;
 }

@@ -74,6 +74,14 @@ int process_unfinished_fork(void);
  */
 void process_exit(int status);
 /*
+ * Ends process @id wherever it is, as the signal numbered @signal does to
+ * a program that has not asked to handle it. Its parent collects the
+ * status -@signal: a negative status means "killed", not "exited". If the
+ * caller ends itself, it must end its thread next. Returns 0, or -ESRCH
+ * if there is no such process.
+ */
+int process_kill(int id, int signal);
+/*
  * Collects a child of the calling process that has ended: returns its
  * number and stores its status in *@status. If none has ended yet, sleeps
  * until one does, or returns 0 at once if @wait is false. Returns -ECHILD

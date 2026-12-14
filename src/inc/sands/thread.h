@@ -78,6 +78,12 @@ void thread_yield_waiting(void);
 void thread_exit(void);
 
 /*
+ * Ends another thread, which is paused: it gets no more turns. A thread
+ * that ends itself this way must call thread_exit() right after.
+ */
+void thread_end(int thread_id);
+
+/*
  * If @address lies in the stack of some thread, returns the address just
  * past that stack; otherwise 0.
  */

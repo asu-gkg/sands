@@ -154,6 +154,12 @@ static void start_thread(void)
 	thread_exit();
 }
 
+/* thread_end - thread @thread_id, paused wherever it is, never runs again */
+void thread_end(int thread_id)
+{
+	area->threads[thread_id].state = THREAD_UNUSED;
+}
+
 /* returns the id of a table entry that no thread is using, or -1 */
 static int find_unused_thread(void)
 {

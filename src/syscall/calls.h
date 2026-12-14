@@ -42,6 +42,7 @@ long call_poll(struct pollfd *asked, long count, int timeout);
 long call_read_at(int descriptor, void *buffer, size_t count, size_t offset);
 long call_sleep_until(int clock, const struct timespec *wake_time);
 long call_sleep_for(int clock, const struct timespec *duration);
+long call_kill(int process, int signal);
 long call_check_path(const char *path);
 long call_set_mode(const char *path, unsigned int mode);
 long call_duplicate(int descriptor, int wanted);

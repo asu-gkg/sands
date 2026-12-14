@@ -261,6 +261,8 @@ long calls_handle(long number, const long *arguments)
 		return process_self();
 	case SYS_getppid:
 		return process_parent();
+	case SYS_kill:
+		return call_kill(arguments[0], arguments[1]);
 	case SYS_getpgrp:
 	case SYS_getpgid:
 	case SYS_setsid:
