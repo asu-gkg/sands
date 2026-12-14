@@ -107,3 +107,66 @@ void pipe_drop_writer(int pipe)
 	wake_sleepers(&pipes[pipe]);
 	free_if_unused(&pipes[pipe]);
 }
+
+/* copies one byte out of the ring, or into it */
+static char take_byte(struct pipe *pipe)
+{
+	char *ring = block_address(pipe->block);
+	char byte = ring[pipe->start];
+
+	pipe->start = (pipe->start + 1) % BLOCK_SIZE;
+	pipe->length = pipe->length - 1;
+	return byte;
+}
+
+static void add_byte(struct pipe *pipe, char byte)
+{
+	char *ring = block_address(pipe->block);
+
+	ring[(pipe->start + pipe->length) % BLOCK_SIZE] = byte;
+	pipe->length = pipe->length + 1;
+}
+
+/* pipe_read - takes up to @count bytes out, sleeping while it is empty */
+long pipe_read(int pipe_number, void *buffer, size_t count)
+{
+	struct pipe *pipe = &pipes[pipe_number];
+	char *destination = buffer;
+	size_t done = 0;
+
+	while (pipe->length == 0) {
+		if (pipe->writer_count == 0)
+			return 0;	/* empty, and nothing more will come */
+		pipe->sleeping_reader = thread_self();
+		thread_sleep();
+	}
+	while (done < count && pipe->length > 0) {
+		destination[done] = take_byte(pipe);
+		done = done + 1;
+	}
+	wake_sleepers(pipe);	/* a writer may have waited for this room */
+	return done;
+}
+
+/* pipe_write - puts @count bytes in, sleeping whenever it is full */
+long pipe_write(int pipe_number, const void *buffer, size_t count)
+{
+	struct pipe *pipe = &pipes[pipe_number];
+	const char *source = buffer;
+	size_t done = 0;
+
+	while (done < count) {
+		if (pipe->reader_count == 0)
+			return -EPIPE;	/* "nobody will ever read this" */
+		if (pipe->length == BLOCK_SIZE) {
+			wake_sleepers(pipe);
+			pipe->sleeping_writer = thread_self();
+			thread_sleep();
+			continue;
+		}
+		add_byte(pipe, source[done]);
+		done = done + 1;
+	}
+	wake_sleepers(pipe);	/* a reader may have waited for these bytes */
+	return done;
+}
