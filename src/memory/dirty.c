@@ -29,6 +29,8 @@
 
 /* how many stretches of written pages the kernel reports in one answer */
 #define STRETCHES_PER_ANSWER	1024
+/* up to this many pages are worth a request each: see memory_clear_written() */
+#define FEW_PAGES		64
 
 static int protector = -1;	/* the userfaultfd that protects the block */
 static int pagemap_file = -1;	/* where the kernel is asked what was written */
@@ -83,18 +85,19 @@ static void add_written(uint64_t start, uint64_t end)
 }
 
 /*
- * Asks the kernel which pages were written since it was last asked, adds
- * them to @written_pages, and has them protected again. A page that does
- * not exist yet is not protected: it shows up as written once it exists.
+ * Asks the kernel which pages from address @start up to @end were written
+ * since it was last asked, adds them to @written_pages, and has them
+ * protected again. A page that does not exist yet is not protected: it
+ * shows up as written once it exists.
  */
-static void collect_written(void)
+static void collect_written_in(uintptr_t start, uintptr_t end)
 {
 	static struct page_region stretches[STRETCHES_PER_ANSWER];
 	struct pm_scan_arg request = {
 		.size = sizeof(request),
 		.flags = PM_SCAN_WP_MATCHING | PM_SCAN_CHECK_WPASYNC,
-		.start = block_start(),
-		.end = block_end(),
+		.start = start,
+		.end = end,
 		.vec = (uintptr_t)stretches,
 		.vec_len = STRETCHES_PER_ANSWER,
 		.category_mask = PAGE_IS_WRITTEN,
@@ -113,6 +116,11 @@ static void collect_written(void)
 			add_written(stretches[i].start, stretches[i].end);
 		request.start = request.walk_end;
 	}
+}
+
+static void collect_written(void)
+{
+	collect_written_in(block_start(), block_end());
 }
 
 static int compare_page_numbers(const void *first, const void *second)
@@ -166,6 +174,34 @@ void memory_clear_dirty(void)
 void memory_clear_listed(void)
 {
 	/* listing protected every written page again: nothing is left to do */
+	written_count = 0;
+}
+
+/*
+ * memory_clear_written - the same again, when the caller has listed the
+ * dirty pages and since then only the pages in @page_numbers were written
+ */
+void memory_clear_written(const size_t *page_numbers, size_t count)
+{
+	uintptr_t start, end;
+	size_t i = 0;
+
+	/* with many pages, one request for the whole block is quicker */
+	if (count > FEW_PAGES) {
+		memory_clear_dirty();
+		return;
+	}
+	/* pages next to each other are protected again with one request */
+	while (i < count) {
+		start = block_start() + page_numbers[i] * MEMORY_PAGE_SIZE;
+		end = start + MEMORY_PAGE_SIZE;
+		i = i + 1;
+		while (i < count && page_numbers[i] == page_numbers[i - 1] + 1) {
+			end = end + MEMORY_PAGE_SIZE;
+			i = i + 1;
+		}
+		collect_written_in(start, end);
+	}
 	written_count = 0;
 }
 

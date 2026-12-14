@@ -397,7 +397,7 @@ void snap_restore(struct snap *target)
 
 	/* the memory now equals @target, with nothing written since */
 	set_current_snap(target);
-	memory_clear_dirty();
+	memory_clear_written(page_numbers, count);
 	shared_unlock();
 }
 

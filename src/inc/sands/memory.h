@@ -44,6 +44,11 @@ void memory_clear_dirty(void);
  */
 void memory_clear_listed(void);
 /*
+ * The same for a caller that has listed the dirty pages and has since
+ * written to the @count pages in @page_numbers, and to no others.
+ */
+void memory_clear_written(const size_t *page_numbers, size_t count);
+/*
  * Finds the pages written since the last memory_clear_dirty().
  * Stores their numbers in @page_numbers, which needs room for
  * memory_page_count() entries, and returns how many there are.
