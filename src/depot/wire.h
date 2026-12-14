@@ -4,8 +4,11 @@
 
 #pragma once
 
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #define WIRE_PUT	'P'	/* store the bytes under the name */
@@ -17,6 +20,18 @@ struct wire_request {
 	size_t	name_length;
 	size_t	size;		/* of the bytes that follow the name */
 };
+
+/*
+ * By default a connection holds small pieces back for a while, hoping to
+ * send them together with later ones. Our exchanges are many small pieces
+ * that each wait for an answer, so that would cost 40 ms every time.
+ */
+static inline void wire_send_at_once(int connection)
+{
+	int yes = 1;
+
+	setsockopt(connection, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
+}
 
 /* a connection may deliver less than asked for; these two keep at it */
 static inline bool wire_send(int connection, const void *bytes, size_t size)

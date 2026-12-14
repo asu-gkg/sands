@@ -16,6 +16,8 @@
 
 #include <sands/depot.h>
 
+#include "../depot/wire.h"
+
 int main(int argument_count, char **arguments)
 {
 	struct sockaddr_in where = { .sin_family = AF_INET };
@@ -40,6 +42,7 @@ int main(int argument_count, char **arguments)
 		if (connection < 0)
 			continue;
 		if (fork() == 0) {
+			wire_send_at_once(connection);
 			while (depot_serve_one(connection))
 				;
 			return 0;

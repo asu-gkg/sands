@@ -26,6 +26,7 @@ int depot_connect(const char *address, int port)
 		return -1;
 	if (connect(connection, (struct sockaddr *)&where, sizeof(where)) != 0)
 		return -1;
+	wire_send_at_once(connection);
 	return connection;
 }
 
