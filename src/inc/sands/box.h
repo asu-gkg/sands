@@ -10,6 +10,13 @@ struct snap;	/* a saved copy of the box: every thread and all the data */
 
 void box_init(void);
 void *box_mem(void);
+/*
+ * Loads the executable file at @path into the box and starts a thread at
+ * its first instruction. The program's system calls are handled by the box.
+ * Returns the thread's id, or -1 if the file could not be loaded. The
+ * program takes the place of the data that box_mem() returns.
+ */
+int box_load(const char *path);
 void box_run(void);
 /* returns NULL, and changes nothing, if the storage limit does not allow it */
 struct snap *box_commit(void);

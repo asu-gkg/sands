@@ -12,13 +12,15 @@
 #include <unistd.h>
 
 #include <sands/box.h>
+#include <sands/loader.h>
 #include <sands/memory.h>
 #include <sands/shared.h>
 #include <sands/snap.h>
 #include <sands/store.h>
+#include <sands/syscall.h>
 #include <sands/thread.h>
 
-#define DATA_SIZE	(128 * 1024)
+#define DATA_SIZE	(1024 * 1024)
 
 static char *box_memory;
 
@@ -30,12 +32,23 @@ void box_init(void)
 	snap_init();
 	box_memory = memory_create(thread_area_size() + DATA_SIZE);
 	thread_area_init(box_memory);
+	syscall_init();
 }
 
 /* box_mem - returns the start of the guest's data */
 void *box_mem(void)
 {
 	return box_memory + thread_area_size();
+}
+
+/* box_load - loads the executable at @path and starts a thread in it */
+int box_load(const char *path)
+{
+	void *entry = loader_load(path, box_mem(), DATA_SIZE);
+
+	if (entry == NULL)
+		return -1;
+	return thread_spawn_at(entry);
 }
 
 /* box_run - gives every thread in the box one turn */

@@ -29,6 +29,9 @@ static long handle_write(long file, const void *bytes, long length)
 {
 	if (file != STDOUT_FILENO && file != STDERR_FILENO)
 		return -EBADF;	/* "that is not an open file" */
+
+	/* first print what we ourselves still hold back, to keep the order */
+	fflush(NULL);
 	return write(file, bytes, length);
 }
 
