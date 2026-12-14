@@ -29,7 +29,7 @@
 /* room for the process state, the pipes and the file system */
 #define PROCESS_AREA_SIZE	(4 * MEMORY_PAGE_SIZE)
 #define PIPE_AREA_SIZE		MEMORY_PAGE_SIZE
-#define FS_AREA_SIZE		(256UL * 1024 * 1024)
+#define FS_AREA_SIZE		(2048UL * 1024 * 1024)
 /* the data: one space for each process */
 #define SPACE_SIZE	(128UL * 1024 * 1024)
 #define DATA_SIZE	(PROCESS_MAX * SPACE_SIZE)

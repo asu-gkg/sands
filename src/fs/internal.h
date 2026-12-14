@@ -14,7 +14,7 @@
 #include <sands/blocks.h>
 #include <sands/fs.h>
 
-#define INODE_COUNT		8192
+#define INODE_COUNT		131072
 #define DIRECT_BLOCK_COUNT	12
 #define NUMBERS_PER_BLOCK	(BLOCK_SIZE / sizeof(int))
 
