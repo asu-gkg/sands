@@ -55,3 +55,7 @@ void fs_init(void *area, size_t size);
 
 /* returns the number of the file or directory at @path */
 int fs_lookup(const char *path);
+/* makes a new, empty file at @path and returns its number */
+int fs_create_file(const char *path);
+/* makes a new, empty directory at @path and returns its number */
+int fs_create_directory(const char *path);

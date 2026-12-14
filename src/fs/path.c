@@ -85,3 +85,65 @@ int fs_lookup(const char *path)
 			return number;
 	}
 }
+
+/*
+ * Finds the directory that holds the last name of @path, and copies that
+ * last name to @last_name. Returns the directory's number.
+ */
+static int lookup_holder(const char *path, char *last_name)
+{
+	char name[FS_NAME_SIZE];
+	int directory = TOP_DIRECTORY;
+	int found = next_name(&path, last_name);
+
+	if (found < 0)
+		return found;
+	if (found == 0)
+		return -EEXIST;		/* the path is the top directory */
+
+	for (;;) {
+		found = next_name(&path, name);
+		if (found < 0)
+			return found;
+		if (found == 0)
+			break;
+		/* there is a further name, so the last one was a directory */
+		directory = step_into(directory, last_name);
+		if (directory < 0)
+			return directory;
+		strcpy(last_name, name);
+	}
+	if (inode_get(directory)->kind != FS_DIRECTORY)
+		return -ENOTDIR;
+	return directory;
+}
+
+/* makes a new, empty file or directory at @path and returns its number */
+static int create(const char *path, int kind)
+{
+	char name[FS_NAME_SIZE];
+	int holder = lookup_holder(path, name);
+	int number;
+
+	if (holder < 0)
+		return holder;
+	if (step_into(holder, name) > 0)
+		return -EEXIST;		/* "that already exists" */
+
+	number = inode_alloc(kind);
+	if (number < 0)
+		return number;
+	inode_get(number)->parent = holder;
+	dir_add(holder, name, number);
+	return number;
+}
+
+int fs_create_file(const char *path)
+{
+	return create(path, FS_FILE);
+}
+
+int fs_create_directory(const char *path)
+{
+	return create(path, FS_DIRECTORY);
+}
