@@ -41,6 +41,9 @@
 		"git add . && git -c user.name=a -c user.email=a@b " \
 		"commit -q -m first && git log --oneline\"}"
 #define LOOK	"{\"action\": \"ViewCode\", \"path\": \"calc.py\"}"
+#define EDIT	"{\"action\": \"StringReplace\", \"path\": \"calc.py\", " \
+		"\"old_str\": \"a - b\", \"new_str\": \"%s\"}"
+#define RUN_TEST "{\"action\": \"Bash\", \"command\": \"%s test_calc.py\"}"
 
 /* the pipe that programs in the box find under the name @path */
 static int named_pipe(const char *path)
@@ -107,13 +110,41 @@ static void answer_as_model(const char *action)
 	send_line(MODEL_NOTICES, request);
 }
 
+/* prints the part of the worker's answer that says what it saw */
+static void print_observation(const char *answer)
+{
+	const char *observation = strstr(answer, "\"observation\": ");
+	const char *end = strstr(answer, ", \"finished\"");
+
+	if (observation == NULL || end == NULL)
+		printf("worker: %s\n\n", answer);
+	else
+		printf("worker: %.*s\n\n", (int)(end - observation),
+		       observation);
+}
+
 /* one step of the agent: the worker asks the model, does @action, reports */
 static void take_step(const char *action, char *answer)
 {
 	send_line(ORDERS, "{\"ctrl\": \"step\", \"ctrl_id\": \"step\"}");
 	answer_as_model(action);
 	receive_line(ANSWERS, answer);
-	printf("model:  %s\nworker: %.400s\n\n", action, answer);
+	printf("model:  %s\n", action);
+	print_observation(answer);
+}
+
+/* tries one way to fix the bug and runs the test; true if it passes now */
+static bool try_fix(const char *new_text, const char *python, char *answer)
+{
+	char action[1200];
+
+	snprintf(action, sizeof(action), EDIT, new_text);
+	take_step(action, answer);
+	if (strstr(answer, "\"step\": 3,") == NULL)
+		puts("WRONG: the worker did not count this as step 3");
+	snprintf(action, sizeof(action), RUN_TEST, python);
+	take_step(action, answer);
+	return strstr(answer, "test passed") != NULL;
 }
 
 /* copies in what the worker needs: programs, its own code, a repository */
@@ -146,6 +177,7 @@ static bool start_worker(const char *python)
 int main(void)
 {
 	static char answer[LINE_SIZE];
+	struct snap *before_the_fix;
 	const char *python = getenv("SANDS_PYTHON");
 
 	if (python == NULL || access(WORKER_SOURCES, R_OK) != 0) {
@@ -165,5 +197,17 @@ int main(void)
 
 	take_step(PREPARE, answer);
 	take_step(LOOK, answer);
+	before_the_fix = box_commit();
+	puts("[committed the box; first try: multiply]\n");
+	if (try_fix("a * b", python, answer))
+		puts("WRONG: the test passed with a wrong fix");
+
+	box_checkout(before_the_fix);
+	puts("[checked the box out again; second try: add]\n");
+	if (!try_fix("a + b", python, answer)) {
+		puts("WRONG: the test did not pass with the right fix");
+		return 1;
+	}
+	puts("ok: the second try, made from the same point, passed");
 	return 0;
 }
