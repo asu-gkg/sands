@@ -11,12 +11,16 @@
 #include <sands/snap.h>
 #include <sands/store.h>
 
+#include "index.h"
+
 struct snap {
 	struct snap	*parent;	/* the snapshot taken before this one */
 	int		holder_count;	/* how many things still need it */
 	size_t		page_count;	/* how many pages this one stores */
 	size_t		*page_numbers;	/* which pages they are */
 	struct stored_page **pages;	/* their contents, kept in the store */
+	/* what every page held at this snapshot, for looking it up fast */
+	struct index_node *index;
 };
 
 #define TAG_COUNT	32
@@ -29,6 +33,8 @@ struct tag {
 };
 
 static struct tag *tags;	/* TAG_COUNT of them, in shared memory */
+/* in shared memory: the last number given to a builder of an index */
+static unsigned long *last_index_maker;
 
 /* the snapshot the memory was last equal to; NULL before the first one */
 static struct snap *current_snap;
@@ -62,6 +68,7 @@ static void unhold(struct snap *snap)
 		/* nothing needs it: free it, so it stops needing its parent */
 		parent = snap->parent;
 		drop_pages(snap);
+		index_drop(snap->index);
 		shared_free(snap->page_numbers);
 		shared_free(snap->pages);
 		shared_free(snap);
@@ -153,10 +160,13 @@ static struct snap *take(void)
 	size_t *dirty_pages = malloc(memory_page_count() * sizeof(size_t));
 	size_t dirty_count = memory_list_dirty_pages(dirty_pages);
 	struct snap *snap = shared_alloc(sizeof(*snap));
+	unsigned long maker = index_new_maker(last_index_maker);
 	size_t page_number;
 	size_t i;
 
 	snap->parent = current_snap;
+	if (current_snap != NULL)
+		snap->index = index_share(current_snap->index);
 	hold(snap->parent);
 	hold(snap);	/* for the caller, until snap_release() */
 	snap->page_count = dirty_count;
@@ -168,6 +178,7 @@ static struct snap *take(void)
 	for (i = 0; i < snap->page_count; i++) {
 		page_number = snap->page_numbers[i];
 		snap->pages[i] = store_put(memory_page(page_number));
+		index_set(&snap->index, page_number, snap->pages[i], maker);
 		if (snap->pages[i] != NULL)
 			continue;
 
@@ -215,6 +226,7 @@ static void leave_current_snap(void)
 void snap_init(void)
 {
 	tags = shared_alloc(TAG_COUNT * sizeof(struct tag));
+	last_index_maker = shared_alloc(sizeof(*last_index_maker));
 	atexit(leave_current_snap);
 }
 
@@ -299,17 +311,9 @@ size_t snap_stored_size(const struct snap *snap)
 static struct stored_page *find_stored(const struct snap *snap,
 				       size_t page_number)
 {
-	size_t i;
-
-	/* look in the snapshot itself, then in its parent, and so on */
-	while (snap != NULL) {
-		for (i = 0; i < snap->page_count; i++) {
-			if (snap->page_numbers[i] == page_number)
-				return snap->pages[i];
-		}
-		snap = snap->parent;
-	}
-	return NULL;
+	if (snap == NULL)
+		return NULL;
+	return index_get(snap->index, page_number);
 }
 
 /* returns what page @page_number held at @snap; NULL means all zeroes */
@@ -432,9 +436,11 @@ struct snap *snap_rebuild(const uint64_t *hashes)
 {
 	size_t page_count = memory_page_count();
 	struct snap *snap;
+	unsigned long maker;
 	size_t page_number;
 
 	shared_lock();
+	maker = index_new_maker(last_index_maker);
 	snap = shared_alloc(sizeof(*snap));
 	hold(snap);	/* for the caller, until snap_release() */
 	snap->page_numbers = shared_alloc(page_count * sizeof(size_t));
@@ -445,6 +451,8 @@ struct snap *snap_rebuild(const uint64_t *hashes)
 			continue;	/* all zeroes: not stored at all */
 		snap->page_numbers[snap->page_count] = page_number;
 		snap->pages[snap->page_count] = store_find(hashes[page_number]);
+		index_set(&snap->index, page_number,
+			  snap->pages[snap->page_count], maker);
 		snap->page_count = snap->page_count + 1;
 	}
 	shared_unlock();
