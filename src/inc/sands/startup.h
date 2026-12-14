@@ -13,10 +13,10 @@
 
 #include <sands/loader.h>
 
-/* the most arguments a program can be started with */
-#define STARTUP_MOST_ARGUMENTS	16
+/* the most arguments, and the most variables, a program can be given */
+#define STARTUP_MOST_STRINGS	64
 /* the list never needs more words than this */
-#define STARTUP_MOST_WORDS	(STARTUP_MOST_ARGUMENTS + 32)
+#define STARTUP_MOST_WORDS	(2 * STARTUP_MOST_STRINGS + 32)
 /* how many unpredictable bytes the program is given */
 #define STARTUP_RANDOM_SIZE	16
 
@@ -27,7 +27,10 @@ struct startup_facts {
 	void				*interpreter_base;
 	/* the program's arguments; the first is its own name */
 	int				argument_count;
-	const char			*arguments[STARTUP_MOST_ARGUMENTS];
+	const char			*arguments[STARTUP_MOST_STRINGS];
+	/* its environment: settings of the form "NAME=value" */
+	int				variable_count;
+	const char			*variables[STARTUP_MOST_STRINGS];
 	const void			*random_bytes;
 };
 

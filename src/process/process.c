@@ -233,17 +233,30 @@ static void note_space_use(int id)
 	state->used_down_to[id - 1] = process->mapped_start;
 }
 
-/* process_exit - ends the calling process */
-void process_exit(int status)
+/* closes everything @process has open */
+static void close_all(struct process *process)
 {
-	struct process *process = self();
 	int descriptor;
-
-	note_space_use(process_self());
 
 	for (descriptor = 0; descriptor < PROCESS_MOST_OPEN_FILES;
 	     descriptor++)
 		close_for(process, descriptor);
+}
+
+/* process_discard - undoes process_create() */
+void process_discard(int id)
+{
+	close_all(process_number(id));
+	process_number(id)->in_use = false;
+}
+
+/* process_exit - ends the calling process */
+void process_exit(int status)
+{
+	struct process *process = self();
+
+	note_space_use(process_self());
+	close_all(process);
 
 	if (process->parent == 0) {
 		/* nobody will collect it, so it goes at once */

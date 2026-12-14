@@ -33,6 +33,8 @@ void process_init(void *state_memory, void *spaces, size_t space_size);
  * the parent's memory until it is given a program of its own.
  */
 int process_create(int parent);
+/* undoes process_create() for a process that never got to run */
+void process_discard(int id);
 /* says which thread runs process @id */
 void process_set_thread(int id, int thread_id);
 /* the number of the process that the calling thread runs, and its parent's */

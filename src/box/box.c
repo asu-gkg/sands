@@ -9,21 +9,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/random.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <sands/box.h>
 #include <sands/fs.h>
 #include <sands/import.h>
-#include <sands/loader.h>
 #include <sands/memory.h>
 #include <sands/pipe.h>
 #include <sands/process.h>
+#include <sands/program.h>
 #include <sands/remote.h>
 #include <sands/shared.h>
 #include <sands/snap.h>
-#include <sands/startup.h>
 #include <sands/store.h>
 #include <sands/syscall.h>
 #include <sands/thread.h>
@@ -114,99 +112,40 @@ int box_start(const char *path)
 	return box_start_with(path, 1, &path);
 }
 
-/*
- * Copies the program's arguments into the page at @page, where the program
- * can read them, and notes where each one went. The last bytes of the page
- * are left for the random bytes.
- */
-static const void *place_arguments(char *page, int argument_count,
-				   const char *const *arguments,
-				   struct startup_facts *facts)
-{
-	char *random_bytes = page + MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE;
-	char *next = page;
-	int i;
-
-	facts->argument_count = 0;
-	for (i = 0; i < argument_count && i < STARTUP_MOST_ARGUMENTS; i++) {
-		if (next + strlen(arguments[i]) + 1 > random_bytes)
-			break;		/* no room for the rest */
-		strcpy(next, arguments[i]);
-		facts->arguments[i] = next;
-		facts->argument_count = i + 1;
-		next = next + strlen(arguments[i]) + 1;
-	}
-	if (getrandom(random_bytes, STARTUP_RANDOM_SIZE, 0) < 0)
-		abort();
-	return random_bytes;
-}
-
-/*
- * Loads the interpreter that @program asks for right after the program,
- * at @where. Returns how many bytes it takes, or -1.
- */
-static long load_interpreter(const struct loaded_program *program,
-			     char *where, size_t room,
-			     struct loaded_program *interpreter)
-{
-	int file_number = fs_lookup(FS_TOP, program->interpreter);
-
-	if (file_number < 0)
-		return -1;
-	if (!loader_load(file_number, where, room, interpreter))
-		return -1;
-	return in_whole_pages(interpreter->size);
-}
+/* what a program started from outside the box finds in its environment */
+static const char *const first_variables[] = {
+	"PATH=/usr/local/bin:/usr/bin:/bin",
+	"HOME=/",
+	"TERM=dumb",
+};
 
 /* box_start_with - loads the executable at @path and starts a thread in it */
 int box_start_with(const char *path, int argument_count,
 		   const char *const *arguments)
 {
-	struct loaded_program program, interpreter;
-	struct startup_facts facts = { .program = &program };
-	unsigned long startup_words[STARTUP_MOST_WORDS];
-	char *space, *end, *next;
-	void *entry;
-	long size;
-	int file_number = fs_lookup(FS_TOP, path);
-	int process, thread;
+	struct program_strings strings = { .variable_count = 3 };
+	struct program_start start;
+	int process = process_create(0);
+	int thread, i;
 
-	if (file_number < 0)
-		return -1;
-	process = process_create(0);
 	if (process < 0)
 		return -1;
-	space = process_space(process);
-	end = space + SPACE_SIZE;
-	/* the loader needs zeroes where an earlier program may have been */
-	process_clear_space(process);
-	if (!loader_load(file_number, space, SPACE_SIZE, &program))
-		return -1;
-	next = space + in_whole_pages(program.size);
-	entry = program.entry;
+	for (i = 0; i < argument_count && i < STARTUP_MOST_STRINGS; i++)
+		strings.arguments[i] = arguments[i];
+	strings.argument_count = i;
+	for (i = 0; i < 3; i++)
+		strings.variables[i] = first_variables[i];
 
-	/* a program that names an interpreter is started in the interpreter */
-	if (program.interpreter[0] != '\0') {
-		size = load_interpreter(&program, next, end - next,
-					&interpreter);
-		if (size < 0)
-			return -1;
-		facts.interpreter_base = next;
-		entry = interpreter.entry;
-		next = next + size;
+	if (!program_load(process, FS_TOP, path, &strings, &start)) {
+		process_discard(process);
+		return -1;
 	}
-
-	/* then one page for the arguments and the random bytes */
-	facts.random_bytes = place_arguments(next, argument_count, arguments,
-					     &facts);
-	next = next + MEMORY_PAGE_SIZE;
-
-	/* and after that the heap, which may grow towards the end */
-	process_use_own_space(process, next);
-	thread = thread_spawn_at(entry, startup_words,
-				 startup_fill(startup_words, &facts));
-	if (thread < 0)
+	thread = thread_spawn_at(start.entry, start.startup_words,
+				 start.word_count);
+	if (thread < 0) {
+		process_discard(process);
 		return -1;
+	}
 	process_set_thread(process, thread);
 	return thread;
 }

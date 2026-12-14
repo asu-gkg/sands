@@ -39,7 +39,10 @@ size_t startup_fill(unsigned long *words, const struct startup_facts *facts)
 	for (i = 0; i < facts->argument_count; i++)
 		add_word(&list, (unsigned long)facts->arguments[i]);
 	add_word(&list, 0);
-	add_word(&list, 0);		/* the environment is empty */
+	/* each variable of the environment, then a zero to end them */
+	for (i = 0; i < facts->variable_count; i++)
+		add_word(&list, (unsigned long)facts->variables[i]);
+	add_word(&list, 0);
 
 	/* where the file's table of segments is, and what shape it has */
 	add_fact(&list, AT_PHDR, (unsigned long)program->segment_table);
