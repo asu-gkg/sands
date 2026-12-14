@@ -72,6 +72,13 @@ int process_open(enum open_kind kind, int number, bool appends);
 struct open_file *process_open_file(int descriptor);
 /* closes @descriptor; returns 0, or -EBADF if it was not open */
 int process_close(int descriptor);
+/*
+ * Makes a second descriptor for what @descriptor stands for: number @wanted
+ * (closing what was there), or the lowest free one if @wanted is -1.
+ * Returns the new descriptor.
+ */
+int process_duplicate(int descriptor, int wanted);
+
 /* the directory that the program's relative paths start from */
 int process_current_directory(void);
 void process_set_current_directory(int number);

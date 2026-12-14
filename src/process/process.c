@@ -129,6 +129,26 @@ int process_close(int descriptor)
 	return 0;
 }
 
+/* process_duplicate - makes a second descriptor for an open file */
+int process_duplicate(int descriptor, int wanted)
+{
+	struct open_file *file = process_open_file(descriptor);
+
+	if (file == NULL)
+		return -EBADF;
+	if (wanted == descriptor)
+		return wanted;
+	if (wanted < 0)
+		wanted = find_free_descriptor();
+	if (wanted < 0 || wanted >= PROCESS_MOST_OPEN_FILES)
+		return -EMFILE;
+
+	process_close(wanted);	/* fine if it was not open */
+	state->descriptors[wanted] = state->descriptors[descriptor];
+	file->holder_count = file->holder_count + 1;
+	return wanted;
+}
+
 int process_current_directory(void)
 {
 	return state->current_directory;
