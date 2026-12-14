@@ -8,6 +8,7 @@ did before each checkpoint.
 
 The schedule has one line for each of them:
 
+    W <milliseconds the agent waited for the language model before a step>
     C <checkpoint id> <the order to send to the worker, as JSON>
     R <checkpoint id to go back to>
 
@@ -36,6 +37,7 @@ def main():
         for line in trace:
             event = json.loads(line)
             if event["type"] == "ckpt":
+                print("W", event.get("latency_ms", 0))
                 order = json.dumps(order_for(event, repository))
                 print("C", event["ckpt_id"], order)
             elif event["type"] == "restore":

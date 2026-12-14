@@ -79,7 +79,7 @@ static double do_restore(const char *id)
 
 /*
  * Does every line of the schedule: "C <id> <order>" is a step with its
- * checkpoint, "R <id>" a restore. Prints the time each one took and, at
+ * checkpoint, "R <id>" a restore, "W <time>" a wait that is skipped. Prints the time each one took and, at
  * the end, the averages.
  */
 static void replay(FILE *schedule)
@@ -91,6 +91,8 @@ static void replay(FILE *schedule)
 
 	while (fgets(line, LINE_SIZE, schedule) != NULL) {
 		line[strcspn(line, "\n")] = '\0';
+		if (line[0] == 'W')
+			continue;	/* a wait for the model: not replayed */
 		id = line + 2;
 		if (line[0] == 'R') {
 			took_ms = do_restore(id);
