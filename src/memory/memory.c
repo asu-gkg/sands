@@ -44,6 +44,13 @@ void *memory_create(size_t size)
 	if (mprotect(block, block_size, PROT_READ | PROT_WRITE | PROT_EXEC))
 		abort();
 
+	/*
+	 * Linux may back memory with "huge" pages of 2 MB. One write would
+	 * then mark 512 of our pages as written, so we ask it not to.
+	 */
+	if (madvise(block, block_size, MADV_NOHUGEPAGE) != 0)
+		abort();
+
 	/* a new block has not been written yet */
 	memory_clear_dirty();
 	return block;
