@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <sands/box.h>
 #include <sands/worker.h>
@@ -80,6 +81,62 @@ static void load_schedule(FILE *schedule)
 		wait_ms = 0;
 		step_count = step_count + 1;
 	}
+}
+
+/*
+ * An agent. While it waits for its model it is nothing but this record:
+ * the box holds some other agent's memory, or none.
+ */
+struct agent {
+	struct snap	*state;		/* its memory, as of its last step */
+	struct snap	*checkpoints[MOST_STEPS];	/* after each step */
+	int		next_step;	/* the step it does next */
+	double		ready_at_ms;	/* when its model's answer arrives */
+};
+
+static struct agent *agents;
+static int agent_count;
+static char answer[WORKER_ANSWER_SIZE];
+
+/* the clock, in milliseconds */
+static double now_ms(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return now.tv_sec * 1000.0 + now.tv_nsec / 1000000.0;
+}
+
+/*
+ * Moves @agent past the restores that come next in the run. Going back
+ * to an earlier step needs no box: the agent's state simply becomes the
+ * snapshot of that step. Then notes when its next answer will arrive.
+ */
+static void look_ahead(struct agent *agent)
+{
+	const struct step *step = &steps[agent->next_step];
+
+	while (agent->next_step < step_count && step->is_restore) {
+		agent->state = agent->checkpoints[step->target];
+		agent->next_step = agent->next_step + 1;
+		step = &steps[agent->next_step];
+	}
+	if (agent->next_step < step_count)
+		agent->ready_at_ms = now_ms() + step->wait_ms;
+}
+
+/* gives @agent the box for one step: its memory comes in, and goes out */
+static void serve(struct agent *agent)
+{
+	const struct step *step = &steps[agent->next_step];
+
+	box_checkout(agent->state);
+	if (!worker_order(step->order, answer))
+		printf("an action failed: %.200s\n", answer);
+	agent->state = box_commit();
+	agent->checkpoints[agent->next_step] = agent->state;
+	agent->next_step = agent->next_step + 1;
+	look_ahead(agent);
 }
 
 int main(int argument_count, char **arguments)
