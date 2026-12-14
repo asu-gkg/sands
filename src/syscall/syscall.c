@@ -11,7 +11,9 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/prctl.h>
 #include <ucontext.h>
@@ -22,6 +24,9 @@
 
 #include "calls.h"
 #include "fs_register.h"
+
+/* whether to print every system call a program makes, and its result */
+static bool tracing;
 
 /* the FS register value our own code needs; read once, at the start */
 static unsigned long host_fs_base;
@@ -50,6 +55,10 @@ static void on_trapped_call(int signal_number, siginfo_t *info, void *context)
 
 	/* the program finds the result in the RAX register when it resumes */
 	registers[REG_RAX] = calls_handle(info->si_syscall, arguments);
+	if (tracing)
+		fprintf(stderr, "box: call %d(%#lx, %#lx, %#lx) = %lld\n",
+			info->si_syscall, arguments[0], arguments[1],
+			arguments[2], (long long)registers[REG_RAX]);
 
 	program_fs_base = thread_fs_base();
 	if (program_fs_base != 0)
@@ -88,6 +97,8 @@ void syscall_init(void)
 		.sa_flags = SA_SIGINFO | SA_NODEFER,
 	};
 
+	/* set SANDS_TRACE in the environment to see every call a program makes */
+	tracing = getenv("SANDS_TRACE") != NULL;
 	host_fs_base = read_fs_register();
 	if (sigaction(SIGSYS, &action, NULL) != 0)
 		abort();
