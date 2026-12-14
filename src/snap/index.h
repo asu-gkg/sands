@@ -42,6 +42,16 @@ void index_set(struct index_node **root, size_t page_number,
 /* @counter is one number in shared memory that all processes use */
 unsigned long index_new_maker(unsigned long *counter);
 
+/*
+ * Finds the pages whose content differs between the indexes @first and
+ * @second, adds their numbers to the @count already in @page_numbers, and
+ * returns the new count. Parts that the two trees share are skipped
+ * whole, so the work follows how much differs.
+ */
+size_t index_list_differences(const struct index_node *first,
+			      const struct index_node *second,
+			      size_t *page_numbers, size_t count);
+
 /* one more thing uses the index @root: returns @root, to keep */
 struct index_node *index_share(struct index_node *root);
 /* one thing stopped using it; frees what nothing else uses */

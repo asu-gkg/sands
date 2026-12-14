@@ -121,6 +121,48 @@ void index_set(struct index_node **root, size_t page_number,
 	node->slots[slot_of(page_number, LEAF_LEVEL)] = page;
 }
 
+/* how many pages lie below one slot of a node at @level */
+static size_t pages_per_slot(int level)
+{
+	return (size_t)1 << (9 * level);
+}
+
+/* the same as index_list_differences(), for two nodes at @level */
+static size_t list_differences(const struct index_node *first,
+			       const struct index_node *second, int level,
+			       size_t first_page, size_t *page_numbers,
+			       size_t count)
+{
+	const void *in_first, *in_second;
+	size_t slot, page_number;
+
+	for (slot = 0; slot < SLOT_COUNT; slot++) {
+		in_first = first != NULL ? first->slots[slot] : NULL;
+		in_second = second != NULL ? second->slots[slot] : NULL;
+		if (in_first == in_second)
+			continue;	/* the same below here: skip it all */
+		page_number = first_page + slot * pages_per_slot(level);
+		if (level == LEAF_LEVEL) {
+			page_numbers[count] = page_number;
+			count = count + 1;
+			continue;
+		}
+		count = list_differences(in_first, in_second, level - 1,
+					 page_number, page_numbers, count);
+	}
+	return count;
+}
+
+size_t index_list_differences(const struct index_node *first,
+			      const struct index_node *second,
+			      size_t *page_numbers, size_t count)
+{
+	if (first == second)
+		return count;
+	return list_differences(first, second, ROOT_LEVEL, 0, page_numbers,
+				count);
+}
+
 void index_drop(struct index_node *root)
 {
 	drop_node(root, ROOT_LEVEL);
