@@ -29,10 +29,12 @@
 #include <sands/thread.h>
 
 /* room for the process state, the pipes and the file system */
-#define PROCESS_AREA_SIZE	MEMORY_PAGE_SIZE
+#define PROCESS_AREA_SIZE	(4 * MEMORY_PAGE_SIZE)
 #define PIPE_AREA_SIZE		MEMORY_PAGE_SIZE
 #define FS_AREA_SIZE		(256UL * 1024 * 1024)
-#define DATA_SIZE	(128UL * 1024 * 1024)
+/* the data: one space for each process */
+#define SPACE_SIZE	(128UL * 1024 * 1024)
+#define DATA_SIZE	(PROCESS_MAX * SPACE_SIZE)
 
 static char *box_memory;
 
@@ -79,7 +81,8 @@ void box_init(void)
 	snap_init();
 	box_memory = memory_create(data_offset() + DATA_SIZE);
 	thread_area_init(box_memory);
-	process_init(box_memory + process_area_offset());
+	process_init(box_memory + process_area_offset(),
+		     box_memory + data_offset(), SPACE_SIZE);
 	pipe_area_init(box_memory + pipe_area_offset());
 	fs_init(box_memory + fs_area_offset(), FS_AREA_SIZE);
 	syscall_init();
@@ -162,18 +165,22 @@ int box_start_with(const char *path, int argument_count,
 	struct loaded_program program, interpreter;
 	struct startup_facts facts = { .program = &program };
 	unsigned long startup_words[STARTUP_MOST_WORDS];
-	char *space = box_mem();
-	char *end = space + DATA_SIZE;
-	char *next;
+	char *space, *end, *next;
 	void *entry;
 	long size;
 	int file_number = fs_lookup(FS_TOP, path);
+	int process, thread;
 
 	if (file_number < 0)
 		return -1;
+	process = process_create(0);
+	if (process < 0)
+		return -1;
+	space = process_space(process);
+	end = space + SPACE_SIZE;
 	/* the loader needs zeroes where an earlier program may have been */
-	process_clear_memory(space);
-	if (!loader_load(file_number, space, DATA_SIZE, &program))
+	process_clear_space(process);
+	if (!loader_load(file_number, space, SPACE_SIZE, &program))
 		return -1;
 	next = space + in_whole_pages(program.size);
 	entry = program.entry;
@@ -195,9 +202,13 @@ int box_start_with(const char *path, int argument_count,
 	next = next + MEMORY_PAGE_SIZE;
 
 	/* and after that the heap, which may grow towards the end */
-	process_set_heap(next, end);
-	return thread_spawn_at(entry, startup_words,
-			       startup_fill(startup_words, &facts));
+	process_use_own_space(process, next);
+	thread = thread_spawn_at(entry, startup_words,
+				 startup_fill(startup_words, &facts));
+	if (thread < 0)
+		return -1;
+	process_set_thread(process, thread);
+	return thread;
 }
 
 /* box_run - gives every thread in the box one turn */

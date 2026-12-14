@@ -1,12 +1,12 @@
 /*
- * process.h - what the box keeps for the program running in it, apart from
- * its threads
+ * process.h - the programs running in the box
  *
- * That is the program's heap: the stretch of memory right after the program
- * that it grows and shrinks to get room for its data. And its open files:
- * a program names a file it has opened by a small number, a "descriptor".
+ * Each running program is a process. A process has a number (1, 2, ...), a
+ * thread that runs it, a space in the box's memory for the program and its
+ * data, a table of open files, a current directory, and a parent: the
+ * process that started it.
  *
- * This state lives in the box's memory, so it is committed and checked out
+ * All of this lives in the box's memory, so it is committed and checked out
  * with everything else.
  */
 
@@ -15,40 +15,81 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* how many bytes of the box's memory the process state needs */
+/* how many processes there can be at once */
+#define PROCESS_MAX	8
+
+/* how many bytes of the box's memory the process table needs */
 size_t process_state_size(void);
-/* tells the process where that memory is; it must start out as all zeroes */
-void process_init(void *state_memory);
+/*
+ * Tells the processes where that memory is (all zeroes at first), and where
+ * their spaces are: PROCESS_MAX stretches of @space_size bytes at @spaces.
+ */
+void process_init(void *state_memory, void *spaces, size_t space_size);
 
 /*
- * The program's own memory lies between @start and @limit. The heap starts
- * empty at @start and grows upwards. Mapped memory (see below) is taken from
- * @limit downwards. The two may not meet.
+ * Makes a new process and returns its number, or -EAGAIN if there are too
+ * many. With @parent 0 it starts with only the terminal open. Otherwise it
+ * starts with the parent's open files and current directory, and borrows
+ * the parent's memory until it is given a program of its own.
  */
-void process_set_heap(void *start, void *limit);
+int process_create(int parent);
+/* says which thread runs process @id */
+void process_set_thread(int id, int thread_id);
+/* the number of the process that the calling thread runs, and its parent's */
+int process_self(void);
+int process_parent(void);
+/* the thread that runs the parent of the calling process, or -1 */
+int process_parent_thread(void);
+
 /*
- * Fills with zeroes everything the last program used, from @space_start up
- * to the end of its heap and all its mapped memory, so that the next
- * program to be loaded finds the memory as a fresh one would.
+ * Ends the calling process: closes its files, wakes its parent, and keeps
+ * @status for the parent to collect. The caller must end its thread next.
  */
-void process_clear_memory(void *space_start);
+void process_exit(int status);
+/*
+ * Collects a child of the calling process that has ended: returns its
+ * number and stores its status in *@status. If none has ended yet, sleeps
+ * until one does, or returns 0 at once if @wait is false. Returns -ECHILD
+ * if the caller has no children.
+ */
+int process_wait(int *status, bool wait);
+
+/*
+ * A process's own space holds its program at the start, then its heap,
+ * which grows upwards, and its mapped memory, taken from the end downwards.
+ */
+
+/* where the own space of process @id starts, and how large every space is */
+void *process_space(int id);
+size_t process_space_size(void);
+/* fills the own space of process @id with zeroes where it was used */
+void process_clear_space(int id);
+/* from now on process @id uses its own space; its heap starts at @heap_start */
+void process_use_own_space(int id, void *heap_start);
+
+/* the three below act on the calling process */
+
 /*
  * Moves the end of the heap to @wanted, if that lies between its start and
- * its limit. Returns where the heap ends afterwards. This is what the "brk"
- * system call does.
+ * the mapped memory. Returns where the heap ends afterwards. This is what
+ * the "brk" system call does.
  */
 void *process_move_heap_end(void *wanted);
-
 /*
  * Mapped memory: whole pages of zeroes that a program asks for one piece at
- * a time, usually for large allocations. This is what "mmap" gives out.
- * Returns the start of @size bytes, or NULL if there is no room.
+ * a time. This is what "mmap" gives out. Returns the start of @size bytes,
+ * or NULL if there is no room.
  */
 void *process_map_memory(size_t size);
 /* takes @size bytes at @start back; this is what "munmap" does */
 void process_unmap_memory(void *start, size_t size);
 
-/* how many files a program can have open at once */
+/*
+ * Open files. A program names a file it has opened by a small number, a
+ * "descriptor". The functions below act on the calling process.
+ */
+
+/* how many descriptors one process can have */
 #define PROCESS_MOST_OPEN_FILES	64
 
 /* the things a descriptor can stand for */
@@ -93,3 +134,11 @@ int process_duplicate_from(int descriptor, int lowest);
 /* the directory that the program's relative paths start from */
 int process_current_directory(void);
 void process_set_current_directory(int number);
+
+/*
+ * A descriptor can be marked to be closed when its process starts a new
+ * program. process_close_marked() closes all that are marked.
+ */
+void process_mark_close_on_exec(int descriptor, bool marked);
+void process_close_marked(void);
+

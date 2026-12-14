@@ -285,6 +285,7 @@ long calls_handle(long number, const long *arguments)
 	case SYS_exit:
 	case SYS_exit_group:
 		/* the program is done; this does not return */
+		process_exit(arguments[0]);
 		thread_exit();
 		return 0;
 	default:
