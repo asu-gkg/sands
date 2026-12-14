@@ -112,3 +112,15 @@ int box_wait(int copy_id)
 		abort();
 	return WEXITSTATUS(status);
 }
+
+/* box_tag - gives @snap the name @name */
+void box_tag(const char *name, struct snap *snap)
+{
+	snap_tag(name, snap);
+}
+
+/* box_find_tag - returns the snapshot called @name, or NULL */
+struct snap *box_find_tag(const char *name)
+{
+	return snap_find_tag(name);
+}

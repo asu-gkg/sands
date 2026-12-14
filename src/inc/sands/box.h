@@ -18,9 +18,19 @@ void box_checkout(struct snap *snap);
 void box_release(struct snap *snap);
 
 /*
+ * Gives @snap the name @name. The box and all its copies can then find it
+ * with box_find_tag(), also if another one of them took it. A tagged
+ * snapshot is kept until the name is given to another snapshot.
+ */
+void box_tag(const char *name, struct snap *snap);
+/* returns the snapshot called @name, or NULL; release it when done with it */
+struct snap *box_find_tag(const char *name);
+
+/*
  * Splits the box in two. The operating system makes a copy of this whole
  * process, so afterwards there are two processes, each with its own box in
  * the same state. They run at the same time and no longer affect each other.
+ * They do share the snapshots: each can check out what the other committed.
  * Returns 0 in the copy, and the copy's id in the original.
  */
 int box_fork(void);
