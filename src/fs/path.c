@@ -147,3 +147,25 @@ int fs_create_directory(const char *path)
 {
 	return create(path, FS_DIRECTORY);
 }
+
+/* fs_delete - removes the file, or the empty directory, at @path */
+int fs_delete(const char *path)
+{
+	char name[FS_NAME_SIZE];
+	size_t position = 0;
+	int holder = lookup_holder(path, name);
+	int number;
+
+	if (holder < 0)
+		return holder;
+	number = dir_find(holder, name);
+	if (number < 0)
+		return number;
+	if (inode_get(number)->kind == FS_DIRECTORY &&
+	    dir_next(number, &position, name) != 0)
+		return -ENOTEMPTY;	/* "that directory is not empty" */
+
+	dir_remove(holder, name);
+	inode_free(number);
+	return 0;
+}

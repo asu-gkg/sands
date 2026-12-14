@@ -59,3 +59,5 @@ int fs_lookup(const char *path);
 int fs_create_file(const char *path);
 /* makes a new, empty directory at @path and returns its number */
 int fs_create_directory(const char *path);
+/* removes the file, or the empty directory, at @path; returns 0 */
+int fs_delete(const char *path);
