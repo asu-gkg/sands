@@ -136,3 +136,21 @@ void store_set_limit(size_t bytes)
 {
 	state->size_limit = bytes;
 }
+
+/* store_hash_of - the hash of a stored page's bytes */
+uint64_t store_hash_of(const struct stored_page *page)
+{
+	return page->content_hash;
+}
+
+/* store_find - the stored page with hash @hash, held once more; or NULL */
+struct stored_page *store_find(uint64_t hash)
+{
+	struct stored_page *page = state->buckets[hash % BUCKET_COUNT];
+
+	while (page != NULL && page->content_hash != hash)
+		page = page->next_in_bucket;
+	if (page != NULL)
+		page->holder_count = page->holder_count + 1;
+	return page;
+}

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 struct stored_page;
 
@@ -30,6 +31,15 @@ struct stored_page *store_put(const void *content);
 void store_drop(struct stored_page *page);
 /* the bytes of a stored page */
 const char *store_content(const struct stored_page *page);
+
+/*
+ * Every stored page has a hash: a number computed from its bytes. Equal
+ * pages have equal hashes, on any machine, so the hash can stand for the
+ * page when snapshots travel between machines.
+ */
+uint64_t store_hash_of(const struct stored_page *page);
+/* returns the stored page with this hash, held once more; or NULL */
+struct stored_page *store_find(uint64_t hash);
 /* how many bytes the store holds now */
 size_t store_size(void);
 /* sets the most bytes the store may hold; 0, the default, means no limit */
