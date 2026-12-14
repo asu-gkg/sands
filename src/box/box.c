@@ -31,8 +31,8 @@
 /* room for the process state, the pipes and the file system */
 #define PROCESS_AREA_SIZE	MEMORY_PAGE_SIZE
 #define PIPE_AREA_SIZE		MEMORY_PAGE_SIZE
-#define FS_AREA_SIZE		(8 * 1024 * 1024)
-#define DATA_SIZE	(16 * 1024 * 1024)
+#define FS_AREA_SIZE		(256UL * 1024 * 1024)
+#define DATA_SIZE	(128UL * 1024 * 1024)
 
 static char *box_memory;
 

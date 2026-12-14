@@ -12,7 +12,7 @@
 
 #include <sands/thread.h>
 
-#define THREAD_STACK_SIZE	(256 * 1024)
+#define THREAD_STACK_SIZE	(8UL * 1024 * 1024)
 
 enum thread_state {
 	THREAD_UNUSED = 0,	/* this entry of the table is free */
