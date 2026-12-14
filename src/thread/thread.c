@@ -7,6 +7,7 @@
  * captures every thread at once.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -22,14 +23,17 @@ enum thread_state {
 
 /* these two are in switch.S */
 void switch_stacks(void **save_stack_pointer, void *load_stack_pointer);
-void jump_to_program(void *entry, void *stack_pointer);
+void switch_to_registers(void **save_stack_pointer,
+			 const struct thread_registers *registers,
+			 unsigned long fs_base);
 
 struct thread {
 	enum thread_state	state;
 	void		(*function)(void);	/* for a built-in thread */
-	void		*entry;		/* for a loaded program */
-	void		*program_stack;	/* its stack when it starts */
 	void		*stack_pointer;	/* where its stack ends while paused */
+	/* if set, its next turn goes on from these instead of its stack */
+	bool		has_registers;
+	struct thread_registers	registers;
 	unsigned long	fs_base;	/* its FS register; 0 if never set */
 };
 
@@ -73,7 +77,15 @@ int thread_run_round(void)
 		if (thread->state != THREAD_RUNNABLE)
 			continue;
 		area->running_thread = thread_id;
-		switch_stacks(&host_stack_pointer, thread->stack_pointer);
+		if (thread->has_registers) {
+			thread->has_registers = false;
+			switch_to_registers(&host_stack_pointer,
+					    &thread->registers,
+					    thread->fs_base);
+		} else {
+			switch_stacks(&host_stack_pointer,
+				      thread->stack_pointer);
+		}
 		turn_count = turn_count + 1;
 	}
 	return turn_count;
@@ -110,8 +122,6 @@ static void start_thread(void)
 {
 	struct thread *thread = &area->threads[area->running_thread];
 
-	if (thread->entry != NULL)
-		jump_to_program(thread->entry, thread->program_stack);
 	thread->function();
 	thread_exit();
 }
@@ -128,55 +138,94 @@ static int find_unused_thread(void)
 	return -1;
 }
 
-/*
- * Sets up a thread whose first turn begins in start_thread(). The startup
- * words, if any, are what a loaded program reads from its stack.
- */
-static int prepare_thread(void (*function)(void), void *entry,
-			  const unsigned long *startup_words, size_t word_count)
+/* claims an unused table entry; returns its id, or -1 */
+static int claim_thread(void)
 {
 	int thread_id = find_unused_thread();
-	struct thread *thread;
-	struct paused_stack *paused;
-	size_t startup_size = word_count * sizeof(unsigned long);
-	uintptr_t startup_block;
 
 	if (thread_id < 0)
 		return -1;
-	thread = &area->threads[thread_id];
-	thread->state = THREAD_RUNNABLE;
-	thread->function = function;
-	thread->entry = entry;
-	thread->fs_base = 0;
-
-	/*
-	 * At the top of the stack: the startup words, at an address that is
-	 * a multiple of 16 as the processor wants. Below them: a stack that
-	 * looks as if it had been paused just before start_thread().
-	 */
-	startup_block = stack_top(thread_id) - startup_size;
-	startup_block = startup_block - startup_block % 16;
-	memcpy((void *)startup_block, startup_words, startup_size);
-	thread->program_stack = (void *)startup_block;
-
-	paused = (struct paused_stack *)startup_block - 1;
-	memset(paused, 0, sizeof(*paused));
-	paused->resume_at = start_thread;
-	thread->stack_pointer = paused;
+	memset(&area->threads[thread_id], 0, sizeof(struct thread));
+	area->threads[thread_id].state = THREAD_RUNNABLE;
 	return thread_id;
 }
 
 /* thread_spawn - prepares a thread that runs @function */
 int thread_spawn(void (*function)(void))
 {
-	return prepare_thread(function, NULL, NULL, 0);
+	int thread_id = claim_thread();
+	struct paused_stack *paused;
+
+	if (thread_id < 0)
+		return -1;
+	area->threads[thread_id].function = function;
+
+	/* a stack that looks as if it had been paused before start_thread() */
+	paused = (struct paused_stack *)stack_top(thread_id) - 1;
+	memset(paused, 0, sizeof(*paused));
+	paused->resume_at = start_thread;
+	area->threads[thread_id].stack_pointer = paused;
+	return thread_id;
+}
+
+/* thread_spawn_with - prepares a thread that goes on from @registers */
+int thread_spawn_with(const struct thread_registers *registers)
+{
+	int thread_id = claim_thread();
+
+	if (thread_id < 0)
+		return -1;
+	area->threads[thread_id].registers = *registers;
+	area->threads[thread_id].has_registers = true;
+	return thread_id;
 }
 
 /* thread_spawn_at - prepares a thread that starts at the instruction @entry */
 int thread_spawn_at(void *entry, const unsigned long *startup_words,
 		    size_t word_count)
 {
-	return prepare_thread(NULL, entry, startup_words, word_count);
+	struct thread_registers registers = { .rip = (unsigned long)entry };
+	int thread_id = thread_spawn_with(&registers);
+	size_t startup_size = word_count * sizeof(unsigned long);
+	uintptr_t startup_block;
+
+	if (thread_id < 0)
+		return -1;
+	/*
+	 * The startup words go at the top of the thread's stack, at an
+	 * address that is a multiple of 16 as the processor wants. The
+	 * program starts with its stack pointer there.
+	 */
+	startup_block = stack_top(thread_id) - startup_size;
+	startup_block = startup_block - startup_block % 16;
+	memcpy((void *)startup_block, startup_words, startup_size);
+	area->threads[thread_id].registers.rsp = startup_block;
+	return thread_id;
+}
+
+/* leaves the calling thread for the host, never to come back to this point */
+static void leave_for_good(struct thread *thread)
+{
+	switch_stacks(&thread->stack_pointer, host_stack_pointer);
+}
+
+/* thread_restart_with - the caller's next turn goes on from @registers */
+void thread_restart_with(const struct thread_registers *registers)
+{
+	struct thread *thread = &area->threads[area->running_thread];
+
+	thread->registers = *registers;
+	thread->has_registers = true;
+	leave_for_good(thread);
+}
+
+/* thread_park_with - the same, and the caller sleeps until it is woken */
+void thread_park_with(const struct thread_registers *registers)
+{
+	struct thread *thread = &area->threads[area->running_thread];
+
+	thread->state = THREAD_ASLEEP;
+	thread_restart_with(registers);
 }
 
 /* thread_set_fs_base - records the calling thread's FS register value */

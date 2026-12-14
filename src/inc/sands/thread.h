@@ -21,6 +21,26 @@
 /* starts a new thread in @function; returns its id, or -1 if the box is full */
 int thread_spawn(void (*function)(void));
 /*
+ * Everything the processor needs to go on with a program at some point:
+ * its general registers and the address of its next instruction.
+ */
+struct thread_registers {
+	unsigned long	rax, rbx, rcx, rdx, rsi, rdi, rbp, rsp;
+	unsigned long	r8, r9, r10, r11, r12, r13, r14, r15;
+	unsigned long	rip;
+};
+
+/* starts a new thread that goes on from @registers; its id, or -1 */
+int thread_spawn_with(const struct thread_registers *registers);
+/*
+ * For the calling thread: gives up where it is now; its next turn goes on
+ * from @registers instead. Neither returns. After thread_park_with() the
+ * thread is also asleep until it is woken.
+ */
+void thread_restart_with(const struct thread_registers *registers);
+void thread_park_with(const struct thread_registers *registers);
+
+/*
  * Starts a new thread at the instruction @entry: the start of a program
  * that the loader put in the box. The @word_count words at @startup_words
  * are placed at the top of its stack, where a starting program looks for
