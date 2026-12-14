@@ -281,6 +281,21 @@ void process_exit(int status)
 		thread_wake(process_number(process->parent)->thread);
 }
 
+/* process_unfinished_fork - a fork child that still uses its parent's memory */
+int process_unfinished_fork(void)
+{
+	struct process *process;
+	int id;
+
+	for (id = 1; id <= PROCESS_MAX; id++) {
+		process = process_number(id);
+		if (process->in_use && !process->has_ended &&
+		    process->holds_saved_memory)
+			return id;
+	}
+	return 0;
+}
+
 void process_lend_to(int child)
 {
 	self()->borrower = child;

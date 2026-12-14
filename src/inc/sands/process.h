@@ -62,6 +62,11 @@ void process_return_loan(void);
  * Returns 0, or -ENOMEM if the parent's memory does not fit.
  */
 int process_save_for(int child, unsigned long stack_pointer);
+/*
+ * The id of a process that was made by "fork" and has neither started a
+ * program nor ended yet, so that its parent still cannot run; 0 if none.
+ */
+int process_unfinished_fork(void);
 
 /*
  * Ends the calling process: closes its files, wakes its parent, and keeps

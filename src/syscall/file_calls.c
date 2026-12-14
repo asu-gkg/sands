@@ -390,6 +390,9 @@ long call_poll(struct pollfd *asked, long count, int timeout)
 			  (now.tv_nsec - start.tv_nsec) / 1000000;
 		if (ready > 0 || (timeout >= 0 && elapsed >= timeout))
 			return ready;
-		thread_yield();
+		if (timeout < 0)
+			thread_yield_waiting();	/* only others can help */
+		else
+			thread_yield();
 	}
 }
