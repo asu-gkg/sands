@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <sands/box.h>
 #include <sands/channel.h>
@@ -31,6 +32,25 @@
 
 static char answer[LINE_SIZE];
 
+/* a checkpoint of the recorded run, and the snapshot that stands for it */
+#define ID_SIZE			32
+#define MOST_CHECKPOINTS	1024
+struct checkpoint {
+	char		id[ID_SIZE];
+	struct snap	*snap;
+};
+static struct checkpoint checkpoints[MOST_CHECKPOINTS];
+static int checkpoint_count;
+
+/* the clock, in milliseconds, for timing a commit or a checkout */
+static double now_ms(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return now.tv_sec * 1000.0 + now.tv_nsec / 1000000.0;
+}
+
 /* sends the worker an order and waits for its answer; true if all is well */
 static bool order_worker(const char *order)
 {
@@ -40,6 +60,37 @@ static bool order_worker(const char *order)
 		exit(1);
 	}
 	return strstr(answer, "\"ok\": true") != NULL;
+}
+
+/* one step of the run: the worker does its actions, then comes a commit */
+static double do_checkpoint(const char *id, const char *order)
+{
+	struct checkpoint *checkpoint = &checkpoints[checkpoint_count];
+	double start;
+
+	if (!order_worker(order))
+		printf("WRONG: step %s failed: %.300s\n", id, answer);
+	start = now_ms();
+	checkpoint->snap = box_commit();
+	snprintf(checkpoint->id, ID_SIZE, "%s", id);
+	checkpoint_count = checkpoint_count + 1;
+	return now_ms() - start;
+}
+
+/* goes back to the checkpoint named @id with a checkout */
+static double do_restore(const char *id)
+{
+	double start = now_ms();
+	int index;
+
+	for (index = 0; index < checkpoint_count; index++) {
+		if (strcmp(checkpoints[index].id, id) == 0) {
+			box_checkout(checkpoints[index].snap);
+			return now_ms() - start;
+		}
+	}
+	printf("WRONG: the schedule restores %s, which was never made\n", id);
+	exit(1);
 }
 
 /* copies in the worker, the task's repository, and the programs they use */
