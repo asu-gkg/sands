@@ -10,3 +10,7 @@
  * more for success, a negative error number for failure.
  */
 long calls_handle(long number, const long *arguments);
+
+/* the calls on files, in file_calls.c; each returns what the call returns */
+long call_open(const char *path, int flags);
+long call_close(int descriptor);

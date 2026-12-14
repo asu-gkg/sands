@@ -52,6 +52,15 @@ static long handle_arch_prctl(long request, unsigned long address)
 long calls_handle(long number, const long *arguments)
 {
 	switch (number) {
+	/* calls on files go to the box's own file system */
+	case SYS_open:
+		return call_open((const char *)arguments[0], arguments[1]);
+	case SYS_openat:
+		/* the first argument, a directory to start from, is ignored */
+		return call_open((const char *)arguments[1], arguments[2]);
+	case SYS_close:
+		return call_close(arguments[0]);
+
 	/* calls on the terminal are done by Linux */
 	case SYS_write:
 	case SYS_writev:
