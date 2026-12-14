@@ -296,6 +296,8 @@ long calls_handle(long number, const long *arguments)
 		return 022;	/* the usual permissions setting */
 	case SYS_socket:
 		return -EAFNOSUPPORT;	/* the box has no network */
+	case SYS_epoll_create1:
+		return -ENOSYS;	/* programs then fall back to poll */
 	case SYS_symlink:
 	case SYS_symlinkat:
 	case SYS_link:
