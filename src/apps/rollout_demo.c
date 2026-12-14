@@ -1,6 +1,6 @@
 /*
  * rollout_demo.c - three copies of one box try three different fixes at the
- * same time, and the original is left untouched
+ * same time; the original then looks at each result and adopts one of them
  */
 
 #include <stdio.h>
@@ -45,13 +45,34 @@ static const char *type_command(struct machine *machine, const char *command)
 	return machine->output;
 }
 
-/* what one copy does: apply its own fix and report what code.c holds then */
+/* the name under which copy @copy_number leaves its result */
+static const char *tag_of(int copy_number)
+{
+	static const char *names[COPY_COUNT] = { "fix 0", "fix 1", "fix 2" };
+
+	return names[copy_number];
+}
+
+/* what one copy does: apply its own fix, commit, and tag the snapshot */
 static void try_fix(struct machine *machine, int copy_number)
 {
-	const char *fix = fixes[copy_number];
+	struct snap *snap;
 
-	type_command(machine, fix);
-	printf("copy %d:   $ %s\n          code.c: %s", copy_number, fix,
+	type_command(machine, fixes[copy_number]);
+	snap = box_commit();
+	box_tag(tag_of(copy_number), snap);
+	box_release(snap);
+	printf("copy %d:   $ %s\n", copy_number, fixes[copy_number]);
+}
+
+/* the original: puts its own box into the state copy @copy_number left */
+static void look_at_result(struct machine *machine, int copy_number)
+{
+	struct snap *snap = box_find_tag(tag_of(copy_number));
+
+	box_checkout(snap);
+	box_release(snap);
+	printf("original: at \"%s\", code.c: %s", tag_of(copy_number),
 	       type_command(machine, "cat code.c"));
 }
 
@@ -79,6 +100,10 @@ int main(void)
 	for (copy_number = 0; copy_number < COPY_COUNT; copy_number++)
 		box_wait(copy_ids[copy_number]);
 
-	printf("original: code.c: %s", type_command(machine, "cat code.c"));
+	for (copy_number = 0; copy_number < COPY_COUNT; copy_number++)
+		look_at_result(machine, copy_number);
+
+	puts("original: fix 0 is the right one, going on from there");
+	look_at_result(machine, 0);
 	return 0;
 }
