@@ -15,6 +15,7 @@
  *		WORKER_DIRECTORY REPOSITORY SCHEDULE AGENT_COUNT
  */
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,10 +94,13 @@ struct agent {
 	struct snap	*checkpoints[MOST_STEPS];	/* after each step */
 	int		next_step;	/* the step it does next */
 	double		ready_at_ms;	/* when its model's answer arrives */
+	bool		is_being_served;	/* a process has taken it */
 };
 
 /* what the whole service has done so far */
 struct totals {
+	pthread_mutex_t	lock;	/* held to choose an agent, or to change these */
+	int	unfinished;	/* agents that still have steps to do */
 	int	served;		/* steps done, by all agents together */
 	double	busy_ms;	/* time spent on those steps */
 };
@@ -176,14 +180,18 @@ static void serve(struct agent *agent)
 	look_ahead(agent);
 }
 
-/* the unfinished agent whose answer arrives first; NULL if all are done */
+/*
+ * The agent whose answer arrives first, among those that are unfinished
+ * and that no process is serving; NULL if there is none.
+ */
 static struct agent *next_agent(void)
 {
 	struct agent *first = NULL;
 	int number;
 
 	for (number = 0; number < agent_count; number++) {
-		if (agents[number].next_step == step_count)
+		if (agents[number].next_step == step_count ||
+		    agents[number].is_being_served)
 			continue;
 		if (first == NULL ||
 		    agents[number].ready_at_ms < first->ready_at_ms)
@@ -214,27 +222,63 @@ static int compare_times(const void *first, const void *second)
 }
 
 /*
- * Serves every agent until all have finished the run. Prints how long the
- * answers had to wait because the box was busy with another agent, and
- * how much of the time the box was busy at all.
+ * Takes the agent this process is to serve next, so that no other process
+ * takes it too. Stores NULL if every agent left is with another process.
+ * Returns false once all agents have finished the run.
  */
-static void serve_all(void)
+static bool take_agent(struct agent **taken)
 {
-	double start_ms = now_ms();
-	double serve_start_ms, run_ms;
-	struct agent *agent;
-	int served;
+	bool is_work_left;
 
-	while ((agent = next_agent()) != NULL) {
+	pthread_mutex_lock(&totals->lock);
+	*taken = next_agent();
+	if (*taken != NULL)
+		(*taken)->is_being_served = true;
+	is_work_left = totals->unfinished > 0;
+	pthread_mutex_unlock(&totals->lock);
+	return is_work_left;
+}
+
+/* gives @agent back after a step that took @busy_ms, begun @delay_ms late */
+static void return_agent(struct agent *agent, double delay_ms, double busy_ms)
+{
+	pthread_mutex_lock(&totals->lock);
+	delays[totals->served] = delay_ms;
+	totals->served = totals->served + 1;
+	totals->busy_ms = totals->busy_ms + busy_ms;
+	if (agent->next_step == step_count)
+		totals->unfinished = totals->unfinished - 1;
+	agent->is_being_served = false;
+	pthread_mutex_unlock(&totals->lock);
+}
+
+/* serves agents, one step at a time, until all have finished the run */
+static void serve_until_done(void)
+{
+	double serve_start_ms, delay_ms;
+	struct agent *agent;
+
+	while (take_agent(&agent)) {
+		if (agent == NULL) {
+			wait_until(now_ms() + 1);
+			continue;
+		}
 		wait_until(agent->ready_at_ms);
 		serve_start_ms = now_ms();
-		delays[totals->served] = serve_start_ms - agent->ready_at_ms;
-		totals->served = totals->served + 1;
+		delay_ms = serve_start_ms - agent->ready_at_ms;
 		serve(agent);
-		totals->busy_ms = totals->busy_ms + now_ms() - serve_start_ms;
+		return_agent(agent, delay_ms, now_ms() - serve_start_ms);
 	}
-	run_ms = now_ms() - start_ms;
-	served = totals->served;
+}
+
+/*
+ * Prints how long the answers had to wait because the box was busy with
+ * another agent, and how much of the @run_ms the box was busy at all.
+ */
+static void report(double run_ms)
+{
+	int served = totals->served;
+
 	qsort(delays, served, sizeof(double), compare_times);
 	printf("%d agents did %d steps in %.1f s\n", agent_count, served,
 	       run_ms / 1000.0);
@@ -246,10 +290,22 @@ static void serve_all(void)
 	       100.0 * totals->busy_ms / run_ms, totals->busy_ms / served);
 }
 
+/* makes the lock of the totals one that several processes can use */
+static void init_totals(void)
+{
+	pthread_mutexattr_t lock_settings;
+
+	pthread_mutexattr_init(&lock_settings);
+	pthread_mutexattr_setpshared(&lock_settings, PTHREAD_PROCESS_SHARED);
+	pthread_mutex_init(&totals->lock, &lock_settings);
+	totals->unfinished = agent_count;
+}
+
 int main(int argument_count, char **arguments)
 {
 	const char *python = getenv("SANDS_PYTHON");
 	struct snap *prepared;
+	double start_ms;
 	FILE *schedule;
 	int number;
 
@@ -277,11 +333,14 @@ int main(int argument_count, char **arguments)
 	agents = share(agent_count * sizeof(struct agent));
 	totals = share(sizeof(struct totals));
 	delays = share(agent_count * step_count * sizeof(double));
+	init_totals();
 	for (number = 0; number < agent_count; number++) {
 		agents[number].state = prepared;
 		look_ahead(&agents[number]);
 	}
-	serve_all();
+	start_ms = now_ms();
+	serve_until_done();
+	report(now_ms() - start_ms);
 	printf("all agents together: %zu MB of snapshots\n",
 	       box_stored_size() / (1024 * 1024));
 	return 0;
