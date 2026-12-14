@@ -28,6 +28,20 @@ struct index_node;
 struct stored_page *index_get(const struct index_node *root,
 			      size_t page_number);
 
+/*
+ * Changes the index *@root so that page @page_number has the content
+ * @page (NULL: all zeroes). Parts of the tree that other indexes share
+ * are copied first, so only this index changes.
+ *
+ * @maker says who is building this index: a number that no other builder
+ * uses, from index_new_maker(). Nodes made in this building are changed
+ * in place; all others are copied.
+ */
+void index_set(struct index_node **root, size_t page_number,
+	       struct stored_page *page, unsigned long maker);
+/* @counter is one number in shared memory that all processes use */
+unsigned long index_new_maker(unsigned long *counter);
+
 /* one more thing uses the index @root: returns @root, to keep */
 struct index_node *index_share(struct index_node *root);
 /* one thing stopped using it; frees what nothing else uses */

@@ -63,6 +63,64 @@ static void drop_node(struct index_node *node, int level)
 	shared_free(node);
 }
 
+unsigned long index_new_maker(unsigned long *counter)
+{
+	*counter = *counter + 1;
+	return *counter;
+}
+
+/* a new node at @level that holds what @node holds; @node may be NULL */
+static struct index_node *copy_node(const struct index_node *node, int level,
+				    unsigned long maker)
+{
+	struct index_node *copy = shared_alloc(sizeof(*copy));
+	size_t slot;
+
+	copy->holder_count = 1;
+	copy->maker = maker;
+	if (node == NULL)
+		return copy;
+	memcpy(copy->slots, node->slots, sizeof(copy->slots));
+	/* the nodes below are now pointed to from one more place */
+	for (slot = 0; slot < SLOT_COUNT && level > LEAF_LEVEL; slot++)
+		index_share(copy->slots[slot]);
+	return copy;
+}
+
+/*
+ * Returns a node that @maker may change, for the place where @node is
+ * now: @node itself if this maker made it, otherwise a copy, which
+ * takes over that place from @node.
+ */
+static struct index_node *own_node(struct index_node *node, int level,
+				   unsigned long maker)
+{
+	struct index_node *copy;
+
+	if (node != NULL && node->maker == maker)
+		return node;
+	copy = copy_node(node, level, maker);
+	drop_node(node, level);
+	return copy;
+}
+
+void index_set(struct index_node **root, size_t page_number,
+	       struct stored_page *page, unsigned long maker)
+{
+	struct index_node *node;
+	void **slot;
+	int level;
+
+	*root = own_node(*root, ROOT_LEVEL, maker);
+	node = *root;
+	for (level = ROOT_LEVEL; level > LEAF_LEVEL; level--) {
+		slot = &node->slots[slot_of(page_number, level)];
+		*slot = own_node(*slot, level - 1, maker);
+		node = *slot;
+	}
+	node->slots[slot_of(page_number, LEAF_LEVEL)] = page;
+}
+
 void index_drop(struct index_node *root)
 {
 	drop_node(root, ROOT_LEVEL);
