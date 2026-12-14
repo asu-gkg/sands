@@ -20,9 +20,9 @@
 #include <unistd.h>
 
 #include <sands/box.h>
+#include <sands/channel.h>
 #include <sands/fs.h>
 #include <sands/import.h>
-#include <sands/pipe.h>
 
 #define WORKER_SOURCES	"refs/delta-box-ae/worker"
 #define LINE_SIZE	(64 * 1024)
@@ -45,37 +45,13 @@
 		"\"old_str\": \"a - b\", \"new_str\": \"%s\"}"
 #define RUN_TEST "{\"action\": \"Bash\", \"command\": \"%s test_calc.py\"}"
 
-/* the pipe that programs in the box find under the name @path */
-static int named_pipe(const char *path)
-{
-	return fs_pipe_of(fs_lookup(FS_TOP, path));
-}
-
-static void send_line(const char *pipe_path, const char *line)
-{
-	pipe_put(named_pipe(pipe_path), line, strlen(line));
-	pipe_put(named_pipe(pipe_path), "\n", 1);
-}
-
-/* runs the box until a whole line has come out of the pipe at @pipe_path */
+/* waits for the worker's next line on @pipe_path; gives up if it stopped */
 static void receive_line(const char *pipe_path, char *line)
 {
-	size_t length = 0;
-	long count;
-
-	for (;;) {
-		count = pipe_take(named_pipe(pipe_path), line + length,
-				  LINE_SIZE - 1 - length);
-		if (count > 0)
-			length = length + count;
-		if (length > 0 && line[length - 1] == '\n')
-			break;
-		if (!box_run()) {
-			puts("WRONG: the worker stopped");
-			exit(1);
-		}
-	}
-	line[length - 1] = '\0';
+	if (channel_receive_line(pipe_path, line, LINE_SIZE))
+		return;
+	puts("WRONG: the worker stopped");
+	exit(1);
 }
 
 /* writes @text as JSON wants a string: in quotes, with \ before " and \ */
@@ -107,7 +83,7 @@ static void answer_as_model(const char *action)
 	snprintf(path, sizeof(path), MODEL_ANSWERS "/%s.json", request);
 	file = fs_create_file(FS_TOP, path);
 	fs_write_at(file, response, strlen(response), 0);
-	send_line(MODEL_NOTICES, request);
+	channel_send_line(MODEL_NOTICES, request);
 }
 
 /* prints the part of the worker's answer that says what it saw */
@@ -126,7 +102,7 @@ static void print_observation(const char *answer)
 /* one step of the agent: the worker asks the model, does @action, reports */
 static void take_step(const char *action, char *answer)
 {
-	send_line(ORDERS, "{\"ctrl\": \"step\", \"ctrl_id\": \"step\"}");
+	channel_send_line(ORDERS, "{\"ctrl\": \"step\", \"ctrl_id\": \"step\"}");
 	answer_as_model(action);
 	receive_line(ANSWERS, answer);
 	printf("model:  %s\n", action);
@@ -167,7 +143,7 @@ static bool start_worker(const char *python)
 
 	if (box_start_with(python, 2, arguments) < 0)
 		return false;
-	while (fs_lookup(FS_TOP, ANSWERS) < 0) {
+	while (!channel_exists(ANSWERS)) {
 		if (!box_run())
 			return false;
 	}
@@ -190,7 +166,7 @@ int main(void)
 		puts("WRONG: the worker did not start");
 		return 1;
 	}
-	send_line(ORDERS, "{\"ctrl\": \"init\", \"ctrl_id\": \"start\", "
+	channel_send_line(ORDERS, "{\"ctrl\": \"init\", \"ctrl_id\": \"start\", "
 		  "\"repo_path\": \"/repo\", \"task\": \"fix add()\"}");
 	receive_line(ANSWERS, answer);
 	printf("worker, on being told its task:\n  %.200s\n\n", answer);
