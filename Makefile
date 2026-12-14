@@ -5,7 +5,8 @@ CFLAGS	= -g -Og -pthread -Wall -Wextra -Isrc/inc
 
 # every .c file under src/ except the programs themselves
 all_src	 = $(wildcard src/*/*.c src/*/*.S)
-lib_src	 = $(filter-out src/apps/% src/tests/% src/guest/%, $(all_src))
+not_lib	 = src/apps/% src/tests/% src/guest/% src/guest_libc/%
+lib_src	 = $(filter-out $(not_lib), $(all_src))
 lib_hdr	 = $(wildcard src/inc/sands/*.h)
 programs = $(patsubst %.c,build/%,$(notdir $(wildcard src/apps/*.c src/tests/*.c)))
 
@@ -16,7 +17,16 @@ guests	 = $(patsubst src/guest/%.c,build/guest/%,$(wildcard src/guest/*.c))
 
 vpath %.c src/apps src/tests
 
-all: $(programs) $(guests)
+# ordinary C programs for the box: built with the C library, in one piece
+LIBC_GUEST_CFLAGS = -O1 -static-pie -Wall -Wextra
+libc_guests = $(patsubst src/guest_libc/%.c,build/guest/%,\
+			 $(wildcard src/guest_libc/*.c))
+
+all: $(programs) $(guests) $(libc_guests)
+
+build/guest/%: src/guest_libc/%.c
+	@mkdir -p build/guest
+	$(CC) $(LIBC_GUEST_CFLAGS) $< -o $@
 
 build/guest/%: src/guest/%.c src/guest/guest.h
 	@mkdir -p build/guest
