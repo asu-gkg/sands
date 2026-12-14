@@ -22,9 +22,20 @@
 int thread_spawn(void (*function)(void));
 /*
  * Starts a new thread at the instruction @entry: the start of a program
- * that the loader put in the box. Returns its id, or -1 if the box is full.
+ * that the loader put in the box. The @word_count words at @startup_words
+ * are placed at the top of its stack, where a starting program looks for
+ * them. Returns its id, or -1 if the box is full.
  */
-int thread_spawn_at(void *entry);
+int thread_spawn_at(void *entry, const unsigned long *startup_words,
+		    size_t word_count);
+
+/*
+ * A program built with the C library points the processor's FS register at
+ * its own private data. Each thread has its own value for it. These two
+ * record and read the calling thread's value; 0 means it has not set one.
+ */
+void thread_set_fs_base(unsigned long address);
+unsigned long thread_fs_base(void);
 /* pauses the calling thread so that the others can have their turn */
 void thread_yield(void);
 /* ends the calling thread; returning from its function does the same */

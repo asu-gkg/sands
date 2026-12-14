@@ -12,9 +12,7 @@
 
 #include <sands/thread.h>
 
-#define THREAD_STACK_SIZE	(64 * 1024)
-/* room at the top of a stack for what a program looks at when it starts */
-#define STARTUP_BLOCK_SIZE	64
+#define THREAD_STACK_SIZE	(256 * 1024)
 
 enum thread_state {
 	THREAD_UNUSED = 0,	/* this entry of the table is free */
@@ -29,7 +27,9 @@ struct thread {
 	enum thread_state	state;
 	void		(*function)(void);	/* for a built-in thread */
 	void		*entry;		/* for a loaded program */
+	void		*program_stack;	/* its stack when it starts */
 	void		*stack_pointer;	/* where its stack ends while paused */
+	unsigned long	fs_base;	/* its FS register; 0 if never set */
 };
 
 /* what switch_stacks() takes from a stack when it resumes it */
@@ -104,12 +104,10 @@ static uintptr_t stack_top(int thread_id)
 /* where every thread begins: in its program, or in its function */
 static void start_thread(void)
 {
-	int thread_id = area->running_thread;
-	struct thread *thread = &area->threads[thread_id];
-	uintptr_t startup_block = stack_top(thread_id) - STARTUP_BLOCK_SIZE;
+	struct thread *thread = &area->threads[area->running_thread];
 
 	if (thread->entry != NULL)
-		jump_to_program(thread->entry, (void *)startup_block);
+		jump_to_program(thread->entry, thread->program_stack);
 	thread->function();
 	thread_exit();
 }
@@ -126,12 +124,17 @@ static int find_unused_thread(void)
 	return -1;
 }
 
-/* sets up a thread whose first turn begins in start_thread() */
-static int prepare_thread(void (*function)(void), void *entry)
+/*
+ * Sets up a thread whose first turn begins in start_thread(). The startup
+ * words, if any, are what a loaded program reads from its stack.
+ */
+static int prepare_thread(void (*function)(void), void *entry,
+			  const unsigned long *startup_words, size_t word_count)
 {
 	int thread_id = find_unused_thread();
 	struct thread *thread;
 	struct paused_stack *paused;
+	size_t startup_size = word_count * sizeof(unsigned long);
 	uintptr_t startup_block;
 
 	if (thread_id < 0)
@@ -140,15 +143,20 @@ static int prepare_thread(void (*function)(void), void *entry)
 	thread->state = THREAD_RUNNABLE;
 	thread->function = function;
 	thread->entry = entry;
+	thread->fs_base = 0;
 
 	/*
-	 * At the top of the stack: a block of zeroes, which a starting
-	 * program reads as "no arguments". Below it: a stack that looks as
-	 * if it had been paused just before start_thread().
+	 * At the top of the stack: the startup words, at an address that is
+	 * a multiple of 16 as the processor wants. Below them: a stack that
+	 * looks as if it had been paused just before start_thread().
 	 */
-	startup_block = stack_top(thread_id) - STARTUP_BLOCK_SIZE;
+	startup_block = stack_top(thread_id) - startup_size;
+	startup_block = startup_block - startup_block % 16;
+	memcpy((void *)startup_block, startup_words, startup_size);
+	thread->program_stack = (void *)startup_block;
+
 	paused = (struct paused_stack *)startup_block - 1;
-	memset(paused, 0, sizeof(*paused) + STARTUP_BLOCK_SIZE);
+	memset(paused, 0, sizeof(*paused));
 	paused->resume_at = start_thread;
 	thread->stack_pointer = paused;
 	return thread_id;
@@ -157,11 +165,24 @@ static int prepare_thread(void (*function)(void), void *entry)
 /* thread_spawn - prepares a thread that runs @function */
 int thread_spawn(void (*function)(void))
 {
-	return prepare_thread(function, NULL);
+	return prepare_thread(function, NULL, NULL, 0);
 }
 
 /* thread_spawn_at - prepares a thread that starts at the instruction @entry */
-int thread_spawn_at(void *entry)
+int thread_spawn_at(void *entry, const unsigned long *startup_words,
+		    size_t word_count)
 {
-	return prepare_thread(NULL, entry);
+	return prepare_thread(NULL, entry, startup_words, word_count);
+}
+
+/* thread_set_fs_base - records the calling thread's FS register value */
+void thread_set_fs_base(unsigned long address)
+{
+	area->threads[area->running_thread].fs_base = address;
+}
+
+/* thread_fs_base - the calling thread's FS register value, or 0 */
+unsigned long thread_fs_base(void)
+{
+	return area->threads[area->running_thread].fs_base;
 }
