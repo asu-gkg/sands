@@ -53,3 +53,43 @@ size_t snap_stored_size(const struct snap *snap)
 {
 	return snap->page_count * MEMORY_PAGE_SIZE;
 }
+
+/* returns what page @page_number held at @snap; NULL means all zeroes */
+static const char *find_page(const struct snap *snap, size_t page_number)
+{
+	size_t i;
+
+	/* look in the snapshot itself, then in its parent, and so on */
+	while (snap != NULL) {
+		for (i = 0; i < snap->page_count; i++) {
+			if (snap->page_numbers[i] == page_number)
+				return stored_page(snap, i);
+		}
+		snap = snap->parent;
+	}
+	return NULL;
+}
+
+/* puts page @page_number back to what it was at @snap */
+static void restore_page(const struct snap *snap, size_t page_number)
+{
+	const char *content = find_page(snap, page_number);
+
+	if (content == NULL)
+		memset(memory_page(page_number), 0, MEMORY_PAGE_SIZE);
+	else
+		memcpy(memory_page(page_number), content, MEMORY_PAGE_SIZE);
+}
+
+/* snap_restore - makes the memory what it was when @target was taken */
+void snap_restore(struct snap *target)
+{
+	size_t page_number;
+
+	for (page_number = 0; page_number < memory_page_count(); page_number++)
+		restore_page(target, page_number);
+
+	/* the memory now equals @target, with nothing written since */
+	current_snap = target;
+	memory_clear_dirty();
+}
