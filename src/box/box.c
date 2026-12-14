@@ -31,7 +31,7 @@
 #define PIPE_AREA_SIZE		MEMORY_PAGE_SIZE
 #define FS_AREA_SIZE		(2048UL * 1024 * 1024)
 /* the data: one space for each process */
-#define SPACE_SIZE	(128UL * 1024 * 1024)
+#define SPACE_SIZE	(1024UL * 1024 * 1024)
 #define DATA_SIZE	(PROCESS_MAX * SPACE_SIZE)
 
 static char *box_memory;
