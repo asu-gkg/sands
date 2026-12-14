@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -52,6 +53,24 @@ static long handle_clock_nanosleep(int clock, int flags,
 	if (flags & TIMER_ABSTIME)
 		return call_sleep_until(clock, time);
 	return call_sleep_for(clock, time);
+}
+
+/*
+ * prlimit: the one limit the box sets itself is how many files a process
+ * may have open. Programs that close "every possible descriptor" count up
+ * to it, so the true, small number saves them a long loop.
+ */
+static long handle_prlimit(const long *arguments)
+{
+	struct rlimit *old_limit = (struct rlimit *)arguments[3];
+
+	if (arguments[1] != RLIMIT_NOFILE)
+		return pass_to_linux(SYS_prlimit64, arguments);
+	if (old_limit != NULL) {
+		old_limit->rlim_cur = PROCESS_MOST_OPEN_FILES;
+		old_limit->rlim_max = PROCESS_MOST_OPEN_FILES;
+	}
+	return 0;
 }
 
 /* newfstatat: with an empty path it means the open file, else the path */
@@ -242,6 +261,15 @@ long calls_handle(long number, const long *arguments)
 		return process_self();
 	case SYS_getppid:
 		return process_parent();
+	case SYS_getpgrp:
+	case SYS_getpgid:
+	case SYS_setsid:
+		return process_self();	/* each process is its own group */
+	case SYS_setpgid:
+	case SYS_fadvise64:
+		return 0;	/* nothing to do, and that is fine */
+	case SYS_getpeername:
+		return -ENOTSOCK;	/* "not a socket": the box has none */
 	case SYS_nanosleep:
 		return call_sleep_for(CLOCK_MONOTONIC,
 				      (const struct timespec *)arguments[0]);
@@ -280,6 +308,7 @@ long calls_handle(long number, const long *arguments)
 	/* calls that do not touch the box's state are done by Linux too */
 	case SYS_getrandom:
 	case SYS_prlimit64:
+		return handle_prlimit(arguments);
 	case SYS_uname:
 	case SYS_time:
 	case SYS_gettimeofday:
