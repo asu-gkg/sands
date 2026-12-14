@@ -1,14 +1,14 @@
 /*
  * thread.c - the threads inside a box, and taking turns between them
  *
- * Every thread has its own registers and its own stack. Both are kept in the
- * box's memory, so a copy of that memory captures every thread at once.
+ * Every thread has its own stack. While a thread is paused its registers
+ * are saved on that stack, and the table only notes where the stack ends.
+ * Table and stacks are kept in the box's memory, so a copy of that memory
+ * captures every thread at once.
  */
 
-#define _GNU_SOURCE
 #include <stdint.h>
 #include <string.h>
-#include <ucontext.h>
 
 #include <sands/thread.h>
 
@@ -21,10 +21,22 @@ enum thread_state {
 	THREAD_RUNNABLE,		/* this thread wants another turn */
 };
 
+/* these two are in switch.S */
+void switch_stacks(void **save_stack_pointer, void *load_stack_pointer);
+void jump_to_program(void *entry, void *stack_pointer);
+
 struct thread {
 	enum thread_state	state;
-	void		(*function)(void);
-	ucontext_t	registers;	/* saved while the thread is paused */
+	void		(*function)(void);	/* for a built-in thread */
+	void		*entry;		/* for a loaded program */
+	void		*stack_pointer;	/* where its stack ends while paused */
+};
+
+/* what switch_stacks() takes from a stack when it resumes it */
+struct paused_stack {
+	void		*saved_registers[6];
+	void		(*resume_at)(void);
+	void		*unused;	/* aligns the stack as a call does */
 };
 
 /* everything the threads need; it sits at the start of the box's memory */
@@ -35,8 +47,8 @@ struct thread_area {
 };
 
 static struct thread_area *area;
-/* the host's registers while a thread runs; these are not part of the box */
-static ucontext_t host_registers;
+/* where the host's stack ends while a thread runs; not part of the box */
+static void *host_stack_pointer;
 
 size_t thread_area_size(void)
 {
@@ -59,30 +71,45 @@ void thread_run_round(void)
 		if (thread->state != THREAD_RUNNABLE)
 			continue;
 		area->running_thread = thread_id;
-		swapcontext(&host_registers, &thread->registers);
+		switch_stacks(&host_stack_pointer, thread->stack_pointer);
 	}
 }
 
-/* thread_yield - saves the caller's registers and returns to the host */
+/* thread_yield - pauses the caller on its own stack and resumes the host */
 void thread_yield(void)
 {
 	struct thread *thread = &area->threads[area->running_thread];
 
-	swapcontext(&thread->registers, &host_registers);
+	switch_stacks(&thread->stack_pointer, host_stack_pointer);
 }
 
 /* thread_exit - frees the caller's table entry and returns to the host */
 void thread_exit(void)
 {
-	area->threads[area->running_thread].state = THREAD_UNUSED;
-	setcontext(&host_registers);
-}
-
-/* where every thread begins: runs its function, then ends the thread */
-static void start_thread(void)
-{
 	struct thread *thread = &area->threads[area->running_thread];
 
+	thread->state = THREAD_UNUSED;
+	/* nothing will switch back to this stack, so this does not return */
+	switch_stacks(&thread->stack_pointer, host_stack_pointer);
+}
+
+/* returns the address just past a thread's stack, as a multiple of 16 */
+static uintptr_t stack_top(int thread_id)
+{
+	uintptr_t top = (uintptr_t)area->stacks[thread_id] + THREAD_STACK_SIZE;
+
+	return top - top % 16;
+}
+
+/* where every thread begins: in its program, or in its function */
+static void start_thread(void)
+{
+	int thread_id = area->running_thread;
+	struct thread *thread = &area->threads[thread_id];
+	uintptr_t startup_block = stack_top(thread_id) - STARTUP_BLOCK_SIZE;
+
+	if (thread->entry != NULL)
+		jump_to_program(thread->entry, (void *)startup_block);
 	thread->function();
 	thread_exit();
 }
@@ -99,56 +126,42 @@ static int find_unused_thread(void)
 	return -1;
 }
 
-/* thread_spawn - prepares a thread that starts @function on its first turn */
-int thread_spawn(void (*function)(void))
+/* sets up a thread whose first turn begins in start_thread() */
+static int prepare_thread(void (*function)(void), void *entry)
 {
-	struct thread *thread;
 	int thread_id = find_unused_thread();
+	struct thread *thread;
+	struct paused_stack *paused;
+	uintptr_t startup_block;
 
 	if (thread_id < 0)
 		return -1;
-
 	thread = &area->threads[thread_id];
 	thread->state = THREAD_RUNNABLE;
 	thread->function = function;
+	thread->entry = entry;
 
-	/* point the thread's registers at its own stack and at start_thread */
-	getcontext(&thread->registers);
-	thread->registers.uc_stack.ss_sp = area->stacks[thread_id];
-	thread->registers.uc_stack.ss_size = THREAD_STACK_SIZE;
-	makecontext(&thread->registers, start_thread, 0);
+	/*
+	 * At the top of the stack: a block of zeroes, which a starting
+	 * program reads as "no arguments". Below it: a stack that looks as
+	 * if it had been paused just before start_thread().
+	 */
+	startup_block = stack_top(thread_id) - STARTUP_BLOCK_SIZE;
+	paused = (struct paused_stack *)startup_block - 1;
+	memset(paused, 0, sizeof(*paused) + STARTUP_BLOCK_SIZE);
+	paused->resume_at = start_thread;
+	thread->stack_pointer = paused;
 	return thread_id;
+}
+
+/* thread_spawn - prepares a thread that runs @function */
+int thread_spawn(void (*function)(void))
+{
+	return prepare_thread(function, NULL);
 }
 
 /* thread_spawn_at - prepares a thread that starts at the instruction @entry */
 int thread_spawn_at(void *entry)
 {
-	struct thread *thread;
-	uintptr_t stack_top;
-	greg_t *registers;
-	int thread_id = find_unused_thread();
-
-	if (thread_id < 0)
-		return -1;
-	thread = &area->threads[thread_id];
-	thread->state = THREAD_RUNNABLE;
-	thread->function = NULL;
-
-	/*
-	 * A program looks for its arguments at the top of its stack when it
-	 * starts. Zeroes there mean "no arguments". The processor wants the
-	 * stack's address to be a multiple of 16 at this point.
-	 */
-	stack_top = (uintptr_t)area->stacks[thread_id] + THREAD_STACK_SIZE;
-	stack_top = stack_top - STARTUP_BLOCK_SIZE;
-	stack_top = stack_top - stack_top % 16;
-	memset((void *)stack_top, 0, STARTUP_BLOCK_SIZE);
-
-	/* the thread's first turn begins at @entry, on that stack */
-	getcontext(&thread->registers);
-	registers = thread->registers.uc_mcontext.gregs;
-	registers[REG_RIP] = (greg_t)entry;
-	registers[REG_RSP] = (greg_t)stack_top;
-	registers[REG_RDX] = 0;
-	return thread_id;
+	return prepare_thread(NULL, entry);
 }
