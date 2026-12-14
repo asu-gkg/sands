@@ -61,3 +61,49 @@ int pipe_create(void)
 	}
 	return -ENFILE;		/* "too many open files in the system" */
 }
+
+/* wakes whoever sleeps on this pipe; they check again what they wait for */
+static void wake_sleepers(struct pipe *pipe)
+{
+	if (pipe->sleeping_reader != NO_THREAD)
+		thread_wake(pipe->sleeping_reader);
+	if (pipe->sleeping_writer != NO_THREAD)
+		thread_wake(pipe->sleeping_writer);
+	pipe->sleeping_reader = NO_THREAD;
+	pipe->sleeping_writer = NO_THREAD;
+}
+
+/* gives the pipe up once nobody reads or writes it any more */
+static void free_if_unused(struct pipe *pipe)
+{
+	if (pipe->reader_count > 0 || pipe->writer_count > 0)
+		return;
+	block_free(pipe->block);
+	pipe->in_use = false;
+}
+
+void pipe_add_reader(int pipe)
+{
+	pipes[pipe].reader_count = pipes[pipe].reader_count + 1;
+}
+
+void pipe_add_writer(int pipe)
+{
+	pipes[pipe].writer_count = pipes[pipe].writer_count + 1;
+}
+
+/* pipe_drop_reader - a reader leaves; writers must learn if it was the last */
+void pipe_drop_reader(int pipe)
+{
+	pipes[pipe].reader_count = pipes[pipe].reader_count - 1;
+	wake_sleepers(&pipes[pipe]);
+	free_if_unused(&pipes[pipe]);
+}
+
+/* pipe_drop_writer - a writer leaves; readers must learn if it was the last */
+void pipe_drop_writer(int pipe)
+{
+	pipes[pipe].writer_count = pipes[pipe].writer_count - 1;
+	wake_sleepers(&pipes[pipe]);
+	free_if_unused(&pipes[pipe]);
+}
