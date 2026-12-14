@@ -21,6 +21,7 @@ struct process {
 	int	status;		/* what it ended with */
 	int	parent;		/* the process that started it, or 0 */
 	int	thread;		/* the thread that runs it */
+	int	borrower;	/* a child using its memory just now, or 0 */
 
 	/* its memory: its own space, or its parent's while it borrows that */
 	char	*heap_start;
@@ -265,7 +266,29 @@ void process_exit(int status)
 	}
 	process->has_ended = true;
 	process->status = status;
-	thread_wake(process_number(process->parent)->thread);
+	process_return_loan();
+	/* a parent that lends to another child must not be woken by this */
+	if (process_number(process->parent)->borrower == 0)
+		thread_wake(process_number(process->parent)->thread);
+}
+
+void process_lend_to(int child)
+{
+	self()->borrower = child;
+}
+
+/* process_return_loan - the caller no longer uses its parent's memory */
+void process_return_loan(void)
+{
+	struct process *parent;
+
+	if (self()->parent == 0)
+		return;
+	parent = process_number(self()->parent);
+	if (parent->borrower != process_self())
+		return;
+	parent->borrower = 0;
+	thread_wake(parent->thread);
 }
 
 /* process_wait - collects a child of the calling process that has ended */

@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 /* how many bytes of the box's memory the pipes need for their bookkeeping */
@@ -29,6 +30,10 @@ void pipe_add_reader(int pipe);
 void pipe_add_writer(int pipe);
 void pipe_drop_reader(int pipe);
 void pipe_drop_writer(int pipe);
+
+/* whether a read, or a write, would get somewhere without sleeping */
+bool pipe_can_read(int pipe);
+bool pipe_can_write(int pipe);
 
 /*
  * Takes up to @count bytes out of the pipe, sleeping while it is empty.

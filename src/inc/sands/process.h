@@ -44,6 +44,15 @@ int process_parent(void);
 int process_parent_thread(void);
 
 /*
+ * A new child borrows its parent's memory until it starts a program of its
+ * own, and the parent must not run meanwhile. process_lend_to() notes, for
+ * the calling process, which child borrows; process_return_loan() is called
+ * by that child when it stops borrowing, and wakes the parent.
+ */
+void process_lend_to(int child);
+void process_return_loan(void);
+
+/*
  * Ends the calling process: closes its files, wakes its parent, and keeps
  * @status for the parent to collect. The caller must end its thread next.
  */

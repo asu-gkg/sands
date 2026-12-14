@@ -170,3 +170,15 @@ long pipe_write(int pipe_number, const void *buffer, size_t count)
 	wake_sleepers(pipe);	/* a reader may have waited for these bytes */
 	return done;
 }
+
+/* pipe_can_read - there are bytes, or there never will be any more */
+bool pipe_can_read(int pipe)
+{
+	return pipes[pipe].length > 0 || pipes[pipe].writer_count == 0;
+}
+
+/* pipe_can_write - there is room, or nobody is left to read */
+bool pipe_can_write(int pipe)
+{
+	return pipes[pipe].length < BLOCK_SIZE || pipes[pipe].reader_count == 0;
+}
