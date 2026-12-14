@@ -49,8 +49,9 @@ void store_init(void)
  * eight bytes at a time; each such word is mixed into the number so far
  * by a rotation and a multiplication, and a last step spreads the result
  * over all 64 bits. This is not a hash to guard against forgery.
+ * It reads nothing of the store, so it needs no lock.
  */
-static uint64_t hash_content(const void *content)
+uint64_t store_hash_content(const void *content)
 {
 	uint64_t hash = 14695981039346656037ULL;
 	uint64_t word;
@@ -84,7 +85,12 @@ static struct stored_page *find_stored_page(const void *content, uint64_t hash)
 /* store_put - keeps @content, sharing the copy if it is already stored */
 struct stored_page *store_put(const void *content)
 {
-	uint64_t hash = hash_content(content);
+	return store_put_hashed(content, store_hash_content(content));
+}
+
+/* store_put_hashed - the same, for a caller that already worked out @hash */
+struct stored_page *store_put_hashed(const void *content, uint64_t hash)
+{
 	struct stored_page *page = find_stored_page(content, hash);
 
 	if (page == NULL) {

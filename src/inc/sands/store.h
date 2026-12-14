@@ -27,6 +27,13 @@ void store_init(void);
  * Returns NULL if that would take the store over its limit.
  */
 struct stored_page *store_put(const void *content);
+/*
+ * store_put() in two parts, so that the first can be done without the
+ * lock: store_hash_content() works out the hash of @content, and
+ * store_put_hashed() stores @content, given that hash.
+ */
+uint64_t store_hash_content(const void *content);
+struct stored_page *store_put_hashed(const void *content, uint64_t hash);
 /* gives back one hold on @page; it is freed when no hold is left */
 void store_drop(struct stored_page *page);
 /* the bytes of a stored page */
