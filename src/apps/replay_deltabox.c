@@ -93,6 +93,41 @@ static double do_restore(const char *id)
 	exit(1);
 }
 
+/*
+ * Does every line of the schedule: "C <id> <order>" is a step with its
+ * checkpoint, "R <id>" a restore. Prints the time each one took and, at
+ * the end, the averages.
+ */
+static void replay(FILE *schedule)
+{
+	static char line[LINE_SIZE];
+	double commit_ms = 0, checkout_ms = 0, took_ms;
+	int commit_count = 0, checkout_count = 0;
+	char *id, *order;
+
+	while (fgets(line, LINE_SIZE, schedule) != NULL) {
+		line[strcspn(line, "\n")] = '\0';
+		id = line + 2;
+		if (line[0] == 'R') {
+			took_ms = do_restore(id);
+			checkout_ms = checkout_ms + took_ms;
+			checkout_count = checkout_count + 1;
+			printf("restore    %s: %6.2f ms\n", id, took_ms);
+			continue;
+		}
+		order = strchr(id, ' ');
+		*order = '\0';
+		took_ms = do_checkpoint(id, order + 1);
+		commit_ms = commit_ms + took_ms;
+		commit_count = commit_count + 1;
+		printf("checkpoint %s: %6.2f ms\n", id, took_ms);
+	}
+	printf("%d checkpoints, %.2f ms each on average\n", commit_count,
+	       commit_ms / commit_count);
+	printf("%d restores, %.2f ms each on average\n", checkout_count,
+	       checkout_ms / checkout_count);
+}
+
 /* copies in the worker, the task's repository, and the programs they use */
 static void fill_box(const char *python, const char *worker_directory,
 		     const char *repository)
@@ -110,6 +145,7 @@ int main(int argument_count, char **arguments)
 {
 	const char *python = getenv("SANDS_PYTHON");
 	const char *worker_arguments[2] = { python, "/app/agent.py" };
+	FILE *schedule;
 
 	if (python == NULL || argument_count != 4) {
 		puts("usage: SANDS_PYTHON=... replay_deltabox "
@@ -127,6 +163,13 @@ int main(int argument_count, char **arguments)
 		printf("the worker could not read the repository: %s\n", answer);
 		return 1;
 	}
-	puts("the worker has read the repository");
+	schedule = fopen(arguments[3], "r");
+	if (schedule == NULL) {
+		printf("cannot open %s\n", arguments[3]);
+		return 1;
+	}
+	replay(schedule);
+	printf("the box holds %zu MB of snapshots\n",
+	       box_stored_size() / (1024 * 1024));
 	return 0;
 }
