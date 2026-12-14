@@ -6,21 +6,28 @@
  * A snapshot of the block therefore captures the guest completely.
  */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/random.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <sands/box.h>
 #include <sands/loader.h>
 #include <sands/memory.h>
+#include <sands/process.h>
 #include <sands/shared.h>
 #include <sands/snap.h>
+#include <sands/startup.h>
 #include <sands/store.h>
 #include <sands/syscall.h>
 #include <sands/thread.h>
 
-#define DATA_SIZE	(1024 * 1024)
+/* room for the process state, between the threads and the data */
+#define PROCESS_AREA_SIZE	MEMORY_PAGE_SIZE
+#define DATA_SIZE	(16 * 1024 * 1024)
 
 static char *box_memory;
 
@@ -30,25 +37,45 @@ void box_init(void)
 	shared_init();
 	store_init();
 	snap_init();
-	box_memory = memory_create(thread_area_size() + DATA_SIZE);
+	box_memory = memory_create(thread_area_size() + PROCESS_AREA_SIZE +
+				   DATA_SIZE);
 	thread_area_init(box_memory);
+	process_init(box_memory + thread_area_size());
 	syscall_init();
 }
 
 /* box_mem - returns the start of the guest's data */
 void *box_mem(void)
 {
-	return box_memory + thread_area_size();
+	return box_memory + thread_area_size() + PROCESS_AREA_SIZE;
 }
 
 /* box_load - loads the executable at @path and starts a thread in it */
 int box_load(const char *path)
 {
 	struct loaded_program program;
+	unsigned long startup_words[STARTUP_MOST_WORDS];
+	size_t word_count;
+	char *space = box_mem();
+	char *name, *random_bytes, *heap_start;
 
-	if (!loader_load(path, box_mem(), DATA_SIZE, &program))
+	if (!loader_load(path, space, DATA_SIZE, &program))
 		return -1;
-	return thread_spawn_at(program.entry);
+
+	/* after the program: one page for its name and its random bytes */
+	name = space + program.size;
+	name = name + MEMORY_PAGE_SIZE - (uintptr_t)name % MEMORY_PAGE_SIZE;
+	random_bytes = name + MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE;
+	strncpy(name, path, MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE - 1);
+	if (getrandom(random_bytes, STARTUP_RANDOM_SIZE, 0) < 0)
+		abort();
+
+	/* after that page: the heap, which may grow to the end of the box */
+	heap_start = name + MEMORY_PAGE_SIZE;
+	process_set_heap(heap_start, space + DATA_SIZE);
+
+	word_count = startup_fill(startup_words, &program, name, random_bytes);
+	return thread_spawn_at(program.entry, startup_words, word_count);
 }
 
 /* box_run - gives every thread in the box one turn */

@@ -33,10 +33,11 @@ size_t startup_fill(unsigned long *words, const struct loaded_program *program,
 {
 	struct word_list list = { .words = words, .count = 0 };
 
-	add_word(&list, 1);			/* one argument follows */
+	/* one argument, the name; then the environment, which is empty */
+	add_word(&list, 1);
 	add_word(&list, (unsigned long)name);
-	add_word(&list, 0);			/* end of the arguments */
-	add_word(&list, 0);			/* end of the environment: none */
+	add_word(&list, 0);		/* end of the arguments */
+	add_word(&list, 0);		/* end of the environment */
 
 	/* where the file's table of segments is, and what shape it has */
 	add_fact(&list, AT_PHDR, (unsigned long)program->segment_table);
