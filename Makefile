@@ -4,7 +4,7 @@ CC	= gcc
 CFLAGS	= -g -Og -pthread -Wall -Wextra -Isrc/inc
 
 # every .c file under src/ except the programs themselves
-all_src	 = $(wildcard src/*/*.c)
+all_src	 = $(wildcard src/*/*.c src/*/*.S)
 lib_src	 = $(filter-out src/apps/% src/tests/% src/guest/%, $(all_src))
 lib_hdr	 = $(wildcard src/inc/sands/*.h)
 programs = $(patsubst %.c,build/%,$(notdir $(wildcard src/apps/*.c src/tests/*.c)))
