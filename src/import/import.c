@@ -52,7 +52,7 @@ static int import_directory(const char *host_path, const char *box_path)
 	if (directory == NULL)
 		return -errno;
 	if (result == -EEXIST)
-		result = 0;	/* adding to a directory that is there is fine */
+		result = 0;	/* adding to an existing directory is fine */
 	while (result >= 0 && (entry = readdir(directory)) != NULL) {
 		if (strcmp(entry->d_name, ".") == 0 ||
 		    strcmp(entry->d_name, "..") == 0)

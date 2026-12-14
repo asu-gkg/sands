@@ -12,12 +12,21 @@ struct snap;	/* a saved copy of the box: every thread and all the data */
 void box_init(void);
 void *box_mem(void);
 /*
- * Loads the executable file at @path into the box and starts a thread at
- * its first instruction. The program's system calls are handled by the box.
- * Returns the thread's id, or -1 if the file could not be loaded. The
- * program takes the place of the data that box_mem() returns.
+ * Copies the file at @host_path on the real machine, or the directory there
+ * with everything in it, to @box_path in the box's file system. Returns 0,
+ * or a negative error number.
  */
-int box_load(const char *path);
+int box_import(const char *host_path, const char *box_path);
+/*
+ * Starts the executable file at @box_path in the box's file system: loads
+ * it into the box's memory and starts a thread at its first instruction.
+ * Its system calls are handled by the box. Returns the thread's id, or -1
+ * if the file could not be loaded. The program takes the place of the data
+ * that box_mem() returns.
+ */
+int box_start(const char *box_path);
+/* imports the executable at @host_path as /program, then starts it */
+int box_load(const char *host_path);
 /* gives every thread one turn; returns false if there was no thread left */
 bool box_run(void);
 /* returns NULL, and changes nothing, if the storage limit does not allow it */

@@ -15,6 +15,7 @@
 
 #include <sands/box.h>
 #include <sands/fs.h>
+#include <sands/import.h>
 #include <sands/loader.h>
 #include <sands/memory.h>
 #include <sands/process.h>
@@ -81,16 +82,33 @@ void *box_mem(void)
 	return box_memory + data_offset();
 }
 
-/* box_load - loads the executable at @path and starts a thread in it */
-int box_load(const char *path)
+/* box_import - copies a host file or directory tree into the box */
+int box_import(const char *host_path, const char *box_path)
+{
+	return import_from_host(host_path, box_path);
+}
+
+/* box_load - imports the executable at @host_path, then starts it */
+int box_load(const char *host_path)
+{
+	if (box_import(host_path, "/program") < 0)
+		return -1;
+	return box_start("/program");
+}
+
+/* box_start - loads the executable at @path in the box, starts a thread */
+int box_start(const char *path)
 {
 	struct loaded_program program;
 	unsigned long startup_words[STARTUP_MOST_WORDS];
 	size_t word_count;
 	char *space = box_mem();
 	char *name, *random_bytes, *heap_start;
+	int file_number = fs_lookup(FS_TOP, path);
 
-	if (!loader_load(path, space, DATA_SIZE, &program))
+	if (file_number < 0)
+		return -1;
+	if (!loader_load(file_number, space, DATA_SIZE, &program))
 		return -1;
 
 	/* after the program: one page for its name and its random bytes */

@@ -1,22 +1,21 @@
 /*
- * loader.c - puts an executable file from disk into memory
+ * loader.c - puts an executable file into memory, ready to run
  *
  * Linux executables are in the ELF format: a header at the start of the
  * file, which points to a table with one entry for each segment.
  */
 
 #include <elf.h>
-#include <fcntl.h>
 #include <stdbool.h>
 #include <string.h>
-#include <unistd.h>
 
+#include <sands/fs.h>
 #include <sands/loader.h>
 
 /* reads exactly @size bytes found @offset bytes into the file */
-static bool read_at(int file, void *buffer, size_t size, off_t offset)
+static bool read_at(int file, void *buffer, size_t size, size_t offset)
 {
-	return pread(file, buffer, size, offset) == (ssize_t)size;
+	return fs_read_at(file, buffer, size, offset) == (long)size;
 }
 
 /* returns true if @header describes a program we know how to load */
@@ -53,7 +52,7 @@ static bool load_segments(int file, const Elf64_Ehdr *header, void *where,
 			  size_t room, size_t *size)
 {
 	Elf64_Phdr segment;
-	off_t entry_offset;
+	size_t entry_offset;
 	int i;
 
 	for (i = 0; i < header->e_phnum; i++) {
@@ -70,21 +69,17 @@ static bool load_segments(int file, const Elf64_Ehdr *header, void *where,
 	return true;
 }
 
-/* loader_load - loads the executable at @path into the memory at @where */
-bool loader_load(const char *path, void *where, size_t room,
+/* loader_load - loads the executable in file @file into memory at @where */
+bool loader_load(int file, void *where, size_t room,
 		 struct loaded_program *program)
 {
 	Elf64_Ehdr header;
-	int file = open(path, O_RDONLY);
 	bool loaded;
 
-	if (file < 0)
-		return false;
 	program->size = 0;
 	loaded = read_at(file, &header, sizeof(header), 0) &&
 		 can_load(&header) &&
 		 load_segments(file, &header, where, room, &program->size);
-	close(file);
 	if (!loaded)
 		return false;
 

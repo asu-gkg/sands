@@ -1,5 +1,5 @@
 /*
- * loader.h - puts an executable file from disk into memory
+ * loader.h - puts an executable file into memory, ready to run
  *
  * An executable file says which of its parts must be in memory to run it
  * (its "segments": the code, the data), where each goes relative to the
@@ -22,11 +22,12 @@ struct loaded_program {
 };
 
 /*
- * Loads the executable at @path into the @room bytes at @where, which must
- * be all zeroes, and describes the result in @program. Returns false if the
- * file is missing, is not a program we can load, or does not fit.
+ * Loads the executable that is file @file_number of the box's file system
+ * into the @room bytes at @where, which must be all zeroes, and describes
+ * the result in @program. Returns false if the file is not a program we
+ * can load, or does not fit.
  *
  * Only programs that can be placed at any address are accepted.
  */
-bool loader_load(const char *path, void *where, size_t room,
+bool loader_load(int file_number, void *where, size_t room,
 		 struct loaded_program *program);
