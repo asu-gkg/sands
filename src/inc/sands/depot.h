@@ -29,3 +29,9 @@ bool depot_put(int connection, const char *name, const void *bytes,
 long depot_get(int connection, const char *name, void *bytes, size_t room);
 /* tells whether anything is stored under @name */
 bool depot_has(int connection, const char *name);
+
+/*
+ * For the depot program itself: carries out one request that arrives on
+ * @connection. Returns false when the other side has hung up.
+ */
+bool depot_serve_one(int connection);
