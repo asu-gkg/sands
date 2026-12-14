@@ -1,5 +1,5 @@
 /*
- * serve_agents.c - one box serves many agents, each only while it acts
+ * serve_agents.c - a few boxes serve many agents, each only while it acts
  *
  * An agent spends nearly all its time waiting for its language model. Here
  * an agent holds no box while it waits: its state is a snapshot. When the
@@ -12,7 +12,10 @@
  *
  * Usage, from the top directory of the project:
  *	SANDS_PYTHON=/path/to/bin/python3 build/serve_agents \
- *		WORKER_DIRECTORY REPOSITORY SCHEDULE AGENT_COUNT
+ *		WORKER_DIRECTORY REPOSITORY SCHEDULE AGENT_COUNT SERVER_COUNT
+ *
+ * SERVER_COUNT processes serve the agents together. An agent is not tied
+ * to one of them: each of its steps is done by whichever process is free.
  */
 
 #include <pthread.h>
@@ -21,6 +24,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <sands/box.h>
 #include <sands/worker.h>
@@ -286,7 +290,8 @@ static void report(double run_ms)
 	       "%.2f ms for 99 of 100, %.2f ms at worst\n",
 	       delays[served / 2], delays[served * 99 / 100],
 	       delays[served - 1]);
-	printf("the box was busy %.0f%% of the time, %.2f ms for a step\n",
+	printf("the boxes were busy for %.0f%% of one box's time, "
+	       "%.2f ms for a step\n",
 	       100.0 * totals->busy_ms / run_ms, totals->busy_ms / served);
 }
 
@@ -301,6 +306,31 @@ static void init_totals(void)
 	totals->unfinished = agent_count;
 }
 
+#define MOST_SERVERS	128
+
+/*
+ * Serves all agents with @server_count processes: this one and copies of
+ * it, each with its own box. Returns when every agent has finished.
+ */
+static void serve_with(int server_count)
+{
+	int copy_ids[MOST_SERVERS];
+	int number;
+
+	for (number = 1; number < server_count; number++) {
+		copy_ids[number] = box_fork();
+		if (copy_ids[number] == 0) {
+			/* or all copies would draw the same random waits */
+			srand(getpid());
+			serve_until_done();
+			exit(0);
+		}
+	}
+	serve_until_done();
+	for (number = 1; number < server_count; number++)
+		box_wait(copy_ids[number]);
+}
+
 int main(int argument_count, char **arguments)
 {
 	const char *python = getenv("SANDS_PYTHON");
@@ -309,9 +339,10 @@ int main(int argument_count, char **arguments)
 	FILE *schedule;
 	int number;
 
-	if (python == NULL || argument_count != 5) {
+	if (python == NULL || argument_count != 6 ||
+	    atoi(arguments[5]) < 1 || atoi(arguments[5]) > MOST_SERVERS) {
 		puts("usage: SANDS_PYTHON=... serve_agents WORKER_DIRECTORY "
-		     "REPOSITORY SCHEDULE AGENT_COUNT");
+		     "REPOSITORY SCHEDULE AGENT_COUNT SERVER_COUNT");
 		return 1;
 	}
 	schedule = fopen(arguments[3], "r");
@@ -339,7 +370,7 @@ int main(int argument_count, char **arguments)
 		look_ahead(&agents[number]);
 	}
 	start_ms = now_ms();
-	serve_until_done();
+	serve_with(atoi(arguments[5]));
 	report(now_ms() - start_ms);
 	printf("all agents together: %zu MB of snapshots\n",
 	       box_stored_size() / (1024 * 1024));
