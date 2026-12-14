@@ -1,77 +1,72 @@
 /*
- * box.c - the smallest sandbox: one set of registers plus one block of memory
+ * box.c - the smallest sandbox: one block of memory
  *
- * The guest's data and stack both live inside the block, so copying the
- * registers and the block captures everything the guest is.
+ * Everything the guest is lives in the block. The start of it belongs to
+ * the tasks (their registers and stacks); the rest is the guest's data.
+ * Copying the block therefore captures the guest completely.
  */
 
 #include <stdlib.h>
 #include <string.h>
-#include <ucontext.h>
 #include <sys/mman.h>
 
 #include <sands/box.h>
+#include <sands/task.h>
 
-#define MEM_SIZE	(256 * 1024)
-#define STACK_SIZE	(MEM_SIZE / 2)	/* the upper half of the block */
+#define DATA_SIZE	(128 * 1024)
 
+/* a snapshot is a copy of the whole block */
 struct snap {
-	ucontext_t	guest_regs;
-	char		guest_mem[MEM_SIZE];
+	size_t	size;
+	char	memory_copy[];
 };
 
-/* the guest's memory: its data in the lower half, its stack in the upper */
-static char *guest_mem;
-/* the guest's registers while it is paused */
-static ucontext_t guest_regs;
-/* the host's registers while the guest runs; box_yield() returns to them */
-static ucontext_t host_regs;
+static char *box_memory;
+static size_t box_memory_size;
 
 /* box_init - creates the box; @guest starts on the first box_run() */
 void box_init(void (*guest)(void))
 {
-	guest_mem = mmap(NULL, MEM_SIZE, PROT_READ | PROT_WRITE,
-			 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	if (guest_mem == MAP_FAILED)
+	box_memory_size = task_area_size() + DATA_SIZE;
+	box_memory = mmap(NULL, box_memory_size, PROT_READ | PROT_WRITE,
+			  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (box_memory == MAP_FAILED)
 		abort();
 
-	getcontext(&guest_regs);
-	guest_regs.uc_stack.ss_sp = guest_mem + MEM_SIZE - STACK_SIZE;
-	guest_regs.uc_stack.ss_size = STACK_SIZE;
-	makecontext(&guest_regs, guest, 0);
+	task_area_init(box_memory);
+	task_spawn(guest);
 }
 
-/* box_mem - returns the start of the guest's memory */
+/* box_mem - returns the start of the guest's data */
 void *box_mem(void)
 {
-	return guest_mem;
+	return box_memory + task_area_size();
 }
 
-/* box_run - runs the guest until it yields */
+/* box_run - gives every task in the box one turn */
 void box_run(void)
 {
-	swapcontext(&host_regs, &guest_regs);
+	task_run_round();
 }
 
 /* box_yield - called by the guest to pause itself */
 void box_yield(void)
 {
-	swapcontext(&guest_regs, &host_regs);
+	task_yield();
 }
 
-/* box_commit - saves the paused guest's registers and memory */
+/* box_commit - saves the paused guest: every task and all the data */
 struct snap *box_commit(void)
 {
-	struct snap *snap = malloc(sizeof(*snap));
+	struct snap *snap = malloc(sizeof(*snap) + box_memory_size);
 
-	snap->guest_regs = guest_regs;
-	memcpy(snap->guest_mem, guest_mem, MEM_SIZE);
+	snap->size = box_memory_size;
+	memcpy(snap->memory_copy, box_memory, box_memory_size);
 	return snap;
 }
 
 /* box_checkout - puts the guest back to where it was at @snap */
 void box_checkout(const struct snap *snap)
 {
-	guest_regs = snap->guest_regs;
-	memcpy(guest_mem, snap->guest_mem, MEM_SIZE);
+	memcpy(box_memory, snap->memory_copy, snap->size);
 }
