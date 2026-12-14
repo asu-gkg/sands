@@ -355,76 +355,36 @@ static void restore_page(const struct snap *snap, size_t page_number)
 		memcpy(memory_page(page_number), content, MEMORY_PAGE_SIZE);
 }
 
-/* returns true if @ancestor is @snap itself or one of its parents */
-static bool is_ancestor(const struct snap *ancestor, const struct snap *snap)
+/* the index of @snap; a box that has no snapshot yet is all zeroes */
+static const struct index_node *index_of(const struct snap *snap)
 {
-	while (snap != NULL) {
-		if (snap == ancestor)
-			return true;
-		snap = snap->parent;
-	}
-	return false;
-}
-
-/* returns the nearest snapshot that both @a and @b descend from, or NULL */
-static const struct snap *shared_ancestor(const struct snap *a,
-					  const struct snap *b)
-{
-	while (a != NULL && !is_ancestor(a, b))
-		a = a->parent;
-	return a;
-}
-
-/* marks every page stored by @snap and its parents, stopping before @stop */
-static void mark_stored_pages(const struct snap *snap, const struct snap *stop,
-			      bool *is_marked)
-{
-	size_t i;
-
-	while (snap != stop) {
-		for (i = 0; i < snap->page_count; i++)
-			is_marked[snap->page_numbers[i]] = true;
-		snap = snap->parent;
-	}
-}
-
-/* marks every page written since the current snapshot was taken or restored */
-static void mark_dirty_pages(bool *is_marked)
-{
-	size_t *page_numbers = malloc(memory_page_count() * sizeof(size_t));
-	size_t dirty_count = memory_list_dirty_pages(page_numbers);
-	size_t i;
-
-	for (i = 0; i < dirty_count; i++)
-		is_marked[page_numbers[i]] = true;
-	free(page_numbers);
+	if (snap == NULL)
+		return NULL;
+	return snap->index;
 }
 
 /*
  * snap_restore - makes the memory what it was when @target was taken
  *
  * Only some pages can differ from @target: those written since the current
- * snapshot, and those stored by snapshots on the way from the current one
- * up to the ancestor it shares with @target, and from there down to @target.
+ * snapshot, and those that the current snapshot and @target hold
+ * differently. The two indexes tell the latter without a search.
  */
 void snap_restore(struct snap *target)
 {
-	const struct snap *shared;
-	size_t page_count = memory_page_count();
-	bool *may_differ = calloc(page_count, sizeof(bool));
-	size_t page_number;
+	/* a page may be in both groups, so there is room for each twice */
+	size_t *page_numbers =
+		malloc(2 * memory_page_count() * sizeof(size_t));
+	size_t count;
+	size_t i;
 
 	shared_lock();
-	shared = shared_ancestor(current_snap, target);
-	mark_dirty_pages(may_differ);
-	mark_stored_pages(current_snap, shared, may_differ);
-	mark_stored_pages(target, shared, may_differ);
-
-	for (page_number = 0; page_number < page_count; page_number++) {
-		if (may_differ[page_number])
-			restore_page(target, page_number);
-	}
-	free(may_differ);
+	count = memory_list_dirty_pages(page_numbers);
+	count = index_list_differences(index_of(current_snap),
+				       index_of(target), page_numbers, count);
+	for (i = 0; i < count; i++)
+		restore_page(target, page_numbers[i]);
+	free(page_numbers);
 
 	/* the memory now equals @target, with nothing written since */
 	set_current_snap(target);
