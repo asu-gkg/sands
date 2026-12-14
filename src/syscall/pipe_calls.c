@@ -13,6 +13,7 @@
 #include <sands/fs.h>
 #include <sands/pipe.h>
 #include <sands/process.h>
+#include <sands/thread.h>
 
 #include "calls.h"
 
@@ -35,9 +36,20 @@ long call_read_pipe(struct open_file *file, void *buffer, size_t count)
 
 long call_write_pipe(struct open_file *file, const void *buffer, size_t count)
 {
-	if (file->open_flags & O_NONBLOCK)
-		return pipe_put(file->number, buffer, count);
-	return pipe_write(file->number, buffer, count);
+	long done;
+
+	if ((file->open_flags & O_NONBLOCK) == 0)
+		return pipe_write(file->number, buffer, count);
+	done = pipe_put(file->number, buffer, count);
+	if (done == -EAGAIN) {
+		/*
+		 * Full. On Linux the reader runs at the same time and has
+		 * usually made room by now; here it must get a turn first.
+		 */
+		thread_yield();
+		done = pipe_put(file->number, buffer, count);
+	}
+	return done;
 }
 
 /*

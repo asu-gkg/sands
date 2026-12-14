@@ -19,7 +19,7 @@
 
 /* where the block starts, and how much address space is kept for it */
 #define MEMORY_ADDRESS		0x700000000000UL
-#define MEMORY_REGION_SIZE	(1UL << 32)
+#define MEMORY_REGION_SIZE	(1UL << 34)	/* 16 GB */
 
 /* makes the block: at least @size bytes, all zeroes; returns MEMORY_ADDRESS */
 void *memory_create(size_t size);

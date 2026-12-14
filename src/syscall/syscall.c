@@ -96,19 +96,26 @@ static void on_trapped_call(int signal_number, siginfo_t *info, void *context)
 /* tells Linux to trap system calls whose instruction is in the box's region */
 static void install_filter(void)
 {
-	/* the region is 4 GB, so the upper half of an address identifies it */
+	/*
+	 * The region is a few times 4 GB, a power of two. So all addresses
+	 * in it, and no others, have the same upper half once the bits
+	 * that count those 4 GB pieces are cleared.
+	 */
 	unsigned int region_upper_half = MEMORY_ADDRESS >> 32;
+	unsigned int piece_count = MEMORY_REGION_SIZE >> 32;
+	unsigned int without_piece_bits = ~(piece_count - 1);
 	unsigned int address_upper_half_offset =
 		offsetof(struct seccomp_data, instruction_pointer) + 4;
 	struct sock_filter steps[] = {
 		/* load the upper half of the calling instruction's address */
 		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, address_upper_half_offset),
+		BPF_STMT(BPF_ALU | BPF_AND | BPF_K, without_piece_bits),
 		/* equal to the region's: go on; otherwise skip one step */
 		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, region_upper_half, 0, 1),
 		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
 		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
 	};
-	struct sock_fprog filter = { .len = 4, .filter = steps };
+	struct sock_fprog filter = { .len = 5, .filter = steps };
 
 	/* Linux only accepts a filter from a process that gave this promise */
 	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
