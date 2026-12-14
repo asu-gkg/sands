@@ -46,6 +46,12 @@ void box_checkout(struct snap *snap)
 	snap_restore(snap);
 }
 
+/* box_release - the caller no longer needs @snap */
+void box_release(struct snap *snap)
+{
+	snap_release(snap);
+}
+
 /* box_size - how many bytes the whole box is */
 size_t box_size(void)
 {
@@ -56,4 +62,10 @@ size_t box_size(void)
 size_t box_snap_size(const struct snap *snap)
 {
 	return snap_stored_size(snap);
+}
+
+/* box_stored_size - how many bytes all the snapshots not yet freed store */
+size_t box_stored_size(void)
+{
+	return snap_total_stored_size();
 }
