@@ -25,6 +25,12 @@ int box_import(const char *host_path, const char *box_path);
  * that box_mem() returns.
  */
 int box_start(const char *box_path);
+/*
+ * The same, with arguments for the program. By custom the first argument
+ * is the program's own name.
+ */
+int box_start_with(const char *box_path, int argument_count,
+		   const char *const *arguments);
 /* imports the executable at @host_path as /program, then starts it */
 int box_load(const char *host_path);
 /* gives every thread one turn; returns false if there was no thread left */

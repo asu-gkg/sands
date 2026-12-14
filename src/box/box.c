@@ -105,34 +105,97 @@ int box_load(const char *host_path)
 	return box_start("/program");
 }
 
-/* box_start - loads the executable at @path in the box, starts a thread */
+/* box_start - starts the executable at @path with its name as argument */
 int box_start(const char *path)
 {
-	struct loaded_program program;
+	return box_start_with(path, 1, &path);
+}
+
+/*
+ * Copies the program's arguments into the page at @page, where the program
+ * can read them, and notes where each one went. The last bytes of the page
+ * are left for the random bytes.
+ */
+static const void *place_arguments(char *page, int argument_count,
+				   const char *const *arguments,
+				   struct startup_facts *facts)
+{
+	char *random_bytes = page + MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE;
+	char *next = page;
+	int i;
+
+	facts->argument_count = 0;
+	for (i = 0; i < argument_count && i < STARTUP_MOST_ARGUMENTS; i++) {
+		if (next + strlen(arguments[i]) + 1 > random_bytes)
+			break;		/* no room for the rest */
+		strcpy(next, arguments[i]);
+		facts->arguments[i] = next;
+		facts->argument_count = i + 1;
+		next = next + strlen(arguments[i]) + 1;
+	}
+	if (getrandom(random_bytes, STARTUP_RANDOM_SIZE, 0) < 0)
+		abort();
+	return random_bytes;
+}
+
+/*
+ * Loads the interpreter that @program asks for right after the program,
+ * at @where. Returns how many bytes it takes, or -1.
+ */
+static long load_interpreter(const struct loaded_program *program,
+			     char *where, size_t room,
+			     struct loaded_program *interpreter)
+{
+	int file_number = fs_lookup(FS_TOP, program->interpreter);
+
+	if (file_number < 0)
+		return -1;
+	if (!loader_load(file_number, where, room, interpreter))
+		return -1;
+	return in_whole_pages(interpreter->size);
+}
+
+/* box_start_with - loads the executable at @path and starts a thread in it */
+int box_start_with(const char *path, int argument_count,
+		   const char *const *arguments)
+{
+	struct loaded_program program, interpreter;
+	struct startup_facts facts = { .program = &program };
 	unsigned long startup_words[STARTUP_MOST_WORDS];
-	size_t word_count;
 	char *space = box_mem();
-	char *name, *random_bytes, *heap_start;
+	char *end = space + DATA_SIZE;
+	char *next;
+	void *entry;
+	long size;
 	int file_number = fs_lookup(FS_TOP, path);
 
 	if (file_number < 0)
 		return -1;
 	if (!loader_load(file_number, space, DATA_SIZE, &program))
 		return -1;
+	next = space + in_whole_pages(program.size);
+	entry = program.entry;
 
-	/* after the program: one page for its name and its random bytes */
-	name = space + in_whole_pages(program.size);
-	random_bytes = name + MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE;
-	strncpy(name, path, MEMORY_PAGE_SIZE - STARTUP_RANDOM_SIZE - 1);
-	if (getrandom(random_bytes, STARTUP_RANDOM_SIZE, 0) < 0)
-		abort();
+	/* a program that names an interpreter is started in the interpreter */
+	if (program.interpreter[0] != '\0') {
+		size = load_interpreter(&program, next, end - next,
+					&interpreter);
+		if (size < 0)
+			return -1;
+		facts.interpreter_base = next;
+		entry = interpreter.entry;
+		next = next + size;
+	}
 
-	/* after that page: the heap, which may grow to the end of the box */
-	heap_start = name + MEMORY_PAGE_SIZE;
-	process_set_heap(heap_start, space + DATA_SIZE);
+	/* then one page for the arguments and the random bytes */
+	facts.random_bytes = place_arguments(next, argument_count, arguments,
+					     &facts);
+	next = next + MEMORY_PAGE_SIZE;
 
-	word_count = startup_fill(startup_words, &program, name, random_bytes);
-	return thread_spawn_at(program.entry, startup_words, word_count);
+	/* and after that the heap, which may grow towards the end */
+	process_set_heap(next, end);
+	return thread_spawn_at(entry, startup_words,
+			       startup_fill(startup_words, &facts));
 }
 
 /* box_run - gives every thread in the box one turn */
