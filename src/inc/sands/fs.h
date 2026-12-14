@@ -60,3 +60,6 @@ int fs_set_size(int number, size_t size);
  * number; it returns 0 when there are no more names.
  */
 int fs_next_entry(int directory, size_t *position, char *name);
+
+/* writes the full path of @number, starting with "/", into @path */
+int fs_path_of(int number, char *path, size_t size);

@@ -99,6 +99,9 @@ long calls_handle(long number, const long *arguments)
 		return call_make_directory((const char *)arguments[1]);
 	case SYS_chdir:
 		return call_change_directory((const char *)arguments[0]);
+	case SYS_getcwd:
+		return call_current_directory((char *)arguments[0],
+					      arguments[1]);
 
 	/* other calls on the terminal are done by Linux */
 	case SYS_writev:

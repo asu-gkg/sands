@@ -49,3 +49,4 @@ int dir_find(int directory, const char *name);
 int dir_add(int directory, const char *name, int number);
 int dir_remove(int directory, const char *name);
 int dir_next(int directory, size_t *position, char *name);
+bool dir_name_of(int directory, int number, char *name);

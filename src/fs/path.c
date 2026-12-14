@@ -219,3 +219,42 @@ int fs_next_entry(int directory, size_t *position, char *name)
 		return -ENOTDIR;
 	return dir_next(directory, position, name);
 }
+
+/* adds the path of file or directory @number to the end of @path */
+static int append_path_of(int number, char *path, size_t size)
+{
+	char name[FS_NAME_SIZE];
+	int holder = inode_get(number)->parent;
+	int result;
+
+	if (number == FS_TOP)
+		return 0;	/* the top directory adds nothing */
+
+	/* first the path of the directory it is in, then its own name */
+	result = append_path_of(holder, path, size);
+	if (result < 0)
+		return result;
+	if (!dir_name_of(holder, number, name))
+		return -ENOENT;
+	if (strlen(path) + 1 + strlen(name) + 1 > size)
+		return -ERANGE;		/* "the result does not fit" */
+	strcat(path, "/");
+	strcat(path, name);
+	return 0;
+}
+
+/* fs_path_of - writes the full path of file or directory @number */
+int fs_path_of(int number, char *path, size_t size)
+{
+	int result;
+
+	if (size < 2)
+		return -ERANGE;
+	path[0] = '\0';
+	result = append_path_of(number, path, size);
+	if (result < 0)
+		return result;
+	if (path[0] == '\0')
+		strcpy(path, "/");
+	return 0;
+}

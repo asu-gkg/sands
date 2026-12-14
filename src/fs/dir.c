@@ -109,3 +109,18 @@ int dir_next(int directory, size_t *position, char *name)
 	}
 	return 0;
 }
+
+/* dir_name_of - copies to @name the name that file @number has in here */
+bool dir_name_of(int directory, int number, char *name)
+{
+	struct dir_entry entry;
+	size_t position;
+
+	for (position = 0; read_entry(directory, position, &entry); position++) {
+		if (entry.number != number)
+			continue;
+		strcpy(name, entry.name);
+		return true;
+	}
+	return false;
+}

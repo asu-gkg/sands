@@ -25,3 +25,4 @@ long call_describe_path(const char *path, struct stat *description);
 long call_delete(const char *path);
 long call_make_directory(const char *path);
 long call_change_directory(const char *path);
+long call_current_directory(char *path, size_t size);

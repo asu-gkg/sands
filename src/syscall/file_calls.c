@@ -178,3 +178,13 @@ long call_change_directory(const char *path)
 	process_set_current_directory(number);
 	return 0;
 }
+
+/* getcwd: writes the path of the current directory; returns its length */
+long call_current_directory(char *path, size_t size)
+{
+	int result = fs_path_of(process_current_directory(), path, size);
+
+	if (result < 0)
+		return result;
+	return strlen(path) + 1;
+}
