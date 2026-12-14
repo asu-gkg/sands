@@ -40,3 +40,42 @@ long call_close(int descriptor)
 {
 	return process_close(descriptor);
 }
+
+/* read: copies the next bytes of the file to @buffer and moves on */
+long call_read(int descriptor, void *buffer, size_t count)
+{
+	struct open_file *file = process_open_file(descriptor);
+	long done;
+
+	if (file == NULL)
+		return -EBADF;
+	if (file->is_terminal)
+		return read(descriptor, buffer, count);
+
+	done = fs_read_at(file->number, buffer, count, file->position);
+	if (done > 0)
+		file->position = file->position + done;
+	return done;
+}
+
+/* write: copies @count bytes from @buffer into the file and moves on */
+long call_write(int descriptor, const void *buffer, size_t count)
+{
+	struct open_file *file = process_open_file(descriptor);
+	long done;
+
+	if (file == NULL)
+		return -EBADF;
+	if (file->is_terminal) {
+		/* first print what we ourselves hold back, to keep the order */
+		fflush(NULL);
+		return write(descriptor, buffer, count);
+	}
+
+	if (file->appends)
+		file->position = fs_size_of(file->number);
+	done = fs_write_at(file->number, buffer, count, file->position);
+	if (done > 0)
+		file->position = file->position + done;
+	return done;
+}

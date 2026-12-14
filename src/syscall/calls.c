@@ -60,9 +60,14 @@ long calls_handle(long number, const long *arguments)
 		return call_open((const char *)arguments[1], arguments[2]);
 	case SYS_close:
 		return call_close(arguments[0]);
-
-	/* calls on the terminal are done by Linux */
+	case SYS_read:
+		return call_read(arguments[0], (void *)arguments[1],
+				 arguments[2]);
 	case SYS_write:
+		return call_write(arguments[0], (const void *)arguments[1],
+				  arguments[2]);
+
+	/* other calls on the terminal are done by Linux */
 	case SYS_writev:
 	case SYS_fstat:
 	case SYS_newfstatat:

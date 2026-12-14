@@ -14,3 +14,5 @@ long calls_handle(long number, const long *arguments);
 /* the calls on files, in file_calls.c; each returns what the call returns */
 long call_open(const char *path, int flags);
 long call_close(int descriptor);
+long call_read(int descriptor, void *buffer, size_t count);
+long call_write(int descriptor, const void *buffer, size_t count);
