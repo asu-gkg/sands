@@ -60,6 +60,8 @@ void call_forget_named_pipe(int pipe);
 long call_open_named_pipe(int number, int flags);
 
 long call_check_path(const char *path);
+long call_set_open_size(int descriptor, size_t size);
+long call_set_size(const char *path, size_t size);
 long call_set_mode(const char *path, unsigned int mode);
 long call_duplicate(int descriptor, int wanted);
 long call_duplicate_from(int descriptor, int lowest);

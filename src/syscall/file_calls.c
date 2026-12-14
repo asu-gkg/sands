@@ -369,6 +369,28 @@ long call_set_mode(const char *path, unsigned int mode)
 	return 0;
 }
 
+/* ftruncate: makes an open file hold exactly @size bytes */
+long call_set_open_size(int descriptor, size_t size)
+{
+	struct open_file *file = process_open_file(descriptor);
+
+	if (file == NULL || file->kind != OPEN_FILE)
+		return -EBADF;
+	fs_set_size(file->number, size);
+	return 0;
+}
+
+/* truncate: the same for the file at @path */
+long call_set_size(const char *path, size_t size)
+{
+	int number = fs_lookup(process_current_directory(), path);
+
+	if (number < 0)
+		return number;
+	fs_set_size(number, size);
+	return 0;
+}
+
 /* fcntl(F_DUPFD): a second descriptor, numbered @lowest or higher */
 long call_duplicate_from(int descriptor, int lowest)
 {

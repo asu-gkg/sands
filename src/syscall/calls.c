@@ -222,6 +222,10 @@ long calls_handle(long number, const long *arguments)
 		return call_write(arguments[0], (const void *)arguments[1],
 				  arguments[2]);
 
+	case SYS_ftruncate:
+		return call_set_open_size(arguments[0], arguments[1]);
+	case SYS_truncate:
+		return call_set_size((const char *)arguments[0], arguments[1]);
 	case SYS_lseek:
 		return call_seek(arguments[0], arguments[1], arguments[2]);
 	case SYS_fstat:
@@ -389,6 +393,7 @@ long calls_handle(long number, const long *arguments)
 	case SYS_mprotect:
 	case SYS_rt_sigaction:
 	case SYS_rt_sigprocmask:
+	case SYS_sigaltstack:
 	case SYS_chown:
 	case SYS_fchown:
 	case SYS_utimensat:
