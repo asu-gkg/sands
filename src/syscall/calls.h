@@ -51,6 +51,9 @@ bool call_writes_pipe(const struct open_file *file);
 long call_read_pipe(struct open_file *file, void *buffer, size_t count);
 long call_write_pipe(struct open_file *file, const void *buffer,
 		     size_t count);
+long call_make_named_pipe(const char *path, unsigned int mode);
+void call_forget_named_pipe(int pipe);
+long call_open_named_pipe(int number, int flags);
 
 long call_check_path(const char *path);
 long call_set_mode(const char *path, unsigned int mode);

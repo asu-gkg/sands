@@ -63,6 +63,8 @@ long call_open(const char *path, int flags)
 
 	if ((flags & O_DIRECTORY) && fs_kind_of(number) != FS_DIRECTORY)
 		return -ENOTDIR;
+	if (fs_kind_of(number) == FS_NAMED_PIPE)
+		return call_open_named_pipe(number, flags);
 	if (flags & O_TRUNC)
 		fs_set_size(number, 0);	/* asked to start from an empty file */
 	descriptor = process_open(OPEN_FILE, number, (flags & O_APPEND) != 0);
@@ -172,6 +174,8 @@ static void describe(int number, struct stat *description)
 	/* the kind, plus who may read, write and enter it */
 	if (fs_kind_of(number) == FS_DIRECTORY)
 		description->st_mode = S_IFDIR | 0755;
+	else if (fs_kind_of(number) == FS_NAMED_PIPE)
+		description->st_mode = S_IFIFO | 0600;
 	else if (fs_is_executable(number))
 		description->st_mode = S_IFREG | 0755;
 	else
@@ -216,6 +220,10 @@ long call_describe_path(const char *path, struct stat *description)
 /* unlink and rmdir: removes the file or empty directory at @path */
 long call_delete(const char *path)
 {
+	int number = fs_lookup(process_current_directory(), path);
+
+	if (number >= 0 && fs_kind_of(number) == FS_NAMED_PIPE)
+		call_forget_named_pipe(fs_pipe_of(number));
 	return fs_delete(process_current_directory(), path);
 }
 

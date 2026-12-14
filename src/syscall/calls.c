@@ -155,6 +155,14 @@ static long handle_futex(int request)
 }
 
 /* fcntl: of its many requests we do the duplications; the rest do nothing */
+/* fcntl(F_SETFL): changes the flags, but not "opened to read or write" */
+static void set_status_flags(struct open_file *file, int flags)
+{
+	int access = file->open_flags & O_ACCMODE;
+
+	file->open_flags = access | (flags & ~O_ACCMODE);
+}
+
 static long handle_fcntl(int descriptor, int request, long argument)
 {
 	if (request == F_DUPFD || request == F_DUPFD_CLOEXEC)
@@ -165,6 +173,8 @@ static long handle_fcntl(int descriptor, int request, long argument)
 		process_mark_close_on_exec(descriptor, argument & FD_CLOEXEC);
 	if (request == F_GETFL)
 		return process_open_file(descriptor)->open_flags;
+	if (request == F_SETFL)
+		set_status_flags(process_open_file(descriptor), argument);
 	return 0;
 }
 
@@ -228,6 +238,12 @@ long calls_handle(long number, const long *arguments)
 	case SYS_faccessat:
 	case SYS_faccessat2:
 		return call_check_path((const char *)arguments[1]);
+	case SYS_mknod:
+		return call_make_named_pipe((const char *)arguments[0],
+					    arguments[1]);
+	case SYS_mknodat:
+		return call_make_named_pipe((const char *)arguments[1],
+					    arguments[2]);
 	case SYS_chmod:
 		return call_set_mode((const char *)arguments[0], arguments[1]);
 	case SYS_fchmodat:
