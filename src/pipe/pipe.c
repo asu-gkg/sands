@@ -1,9 +1,9 @@
 /*
  * pipe.c - pipes: what one program writes in, another reads out
  *
- * A pipe's bytes sit in one block, used as a ring: reading takes from
- * @start, writing adds after the @length bytes that are there, and both
- * wrap around at the end of the block.
+ * A pipe's bytes sit in a few blocks, used together as one ring: reading
+ * takes from @start, writing adds after the @length bytes that are there,
+ * and both wrap around at the end of the last block.
  */
 
 #include <errno.h>
@@ -15,10 +15,13 @@
 
 #define PIPE_COUNT	16
 #define NO_THREAD	(-1)
+/* a pipe holds as much as a pipe of Linux does: 64 KB */
+#define PIPE_BLOCK_COUNT	16
+#define PIPE_CAPACITY	(PIPE_BLOCK_COUNT * BLOCK_SIZE)
 
 struct pipe {
 	bool	in_use;
-	int	block;		/* the block that holds the bytes */
+	int	blocks[PIPE_BLOCK_COUNT];	/* they hold the bytes */
 	size_t	start;		/* where the oldest byte is */
 	size_t	length;		/* how many bytes are waiting */
 	int	reader_count;
@@ -39,6 +42,37 @@ void pipe_area_init(void *memory)
 	pipes = memory;
 }
 
+static void free_blocks(struct pipe *pipe, int count)
+{
+	int index;
+
+	for (index = 0; index < count; index++)
+		block_free(pipe->blocks[index]);
+}
+
+/* gets the pipe its blocks; if there are too few, it gets none */
+static bool alloc_blocks(struct pipe *pipe)
+{
+	int index;
+
+	for (index = 0; index < PIPE_BLOCK_COUNT; index++) {
+		pipe->blocks[index] = block_alloc();
+		if (pipe->blocks[index] < 0) {
+			free_blocks(pipe, index);
+			return false;
+		}
+	}
+	return true;
+}
+
+/* where in the box's memory byte number @position of the ring is */
+static char *ring_byte(struct pipe *pipe, size_t position)
+{
+	char *block = block_address(pipe->blocks[position / BLOCK_SIZE]);
+
+	return &block[position % BLOCK_SIZE];
+}
+
 /* pipe_create - makes a pipe with one reader and one writer */
 int pipe_create(void)
 {
@@ -47,8 +81,7 @@ int pipe_create(void)
 	for (number = 0; number < PIPE_COUNT; number++) {
 		if (pipes[number].in_use)
 			continue;
-		pipes[number].block = block_alloc();
-		if (pipes[number].block < 0)
+		if (!alloc_blocks(&pipes[number]))
 			return -ENFILE;
 		pipes[number].in_use = true;
 		pipes[number].start = 0;
@@ -78,7 +111,7 @@ static void free_if_unused(struct pipe *pipe)
 {
 	if (pipe->reader_count > 0 || pipe->writer_count > 0)
 		return;
-	block_free(pipe->block);
+	free_blocks(pipe, PIPE_BLOCK_COUNT);
 	pipe->in_use = false;
 }
 
@@ -111,19 +144,18 @@ void pipe_drop_writer(int pipe)
 /* copies one byte out of the ring, or into it */
 static char take_byte(struct pipe *pipe)
 {
-	char *ring = block_address(pipe->block);
-	char byte = ring[pipe->start];
+	char byte = *ring_byte(pipe, pipe->start);
 
-	pipe->start = (pipe->start + 1) % BLOCK_SIZE;
+	pipe->start = (pipe->start + 1) % PIPE_CAPACITY;
 	pipe->length = pipe->length - 1;
 	return byte;
 }
 
 static void add_byte(struct pipe *pipe, char byte)
 {
-	char *ring = block_address(pipe->block);
+	size_t end = (pipe->start + pipe->length) % PIPE_CAPACITY;
 
-	ring[(pipe->start + pipe->length) % BLOCK_SIZE] = byte;
+	*ring_byte(pipe, end) = byte;
 	pipe->length = pipe->length + 1;
 }
 
@@ -158,7 +190,7 @@ long pipe_write(int pipe_number, const void *buffer, size_t count)
 	while (done < count) {
 		if (pipe->reader_count == 0)
 			return -EPIPE;	/* "nobody will ever read this" */
-		if (pipe->length == BLOCK_SIZE) {
+		if (pipe->length == PIPE_CAPACITY) {
 			wake_sleepers(pipe);
 			pipe->sleeping_writer = thread_self();
 			thread_sleep();
@@ -180,5 +212,6 @@ bool pipe_can_read(int pipe)
 /* pipe_can_write - there is room, or nobody is left to read */
 bool pipe_can_write(int pipe)
 {
-	return pipes[pipe].length < BLOCK_SIZE || pipes[pipe].reader_count == 0;
+	return pipes[pipe].length < PIPE_CAPACITY ||
+	       pipes[pipe].reader_count == 0;
 }
