@@ -56,6 +56,16 @@ int thread_spawn_at(void *entry, const unsigned long *startup_words,
  */
 void thread_set_fs_base(unsigned long address);
 unsigned long thread_fs_base(void);
+/* the same for another thread, which has not run yet */
+void thread_set_fs_base_of(int thread_id, unsigned long address);
+
+/*
+ * For the calling thread: gives up where it is and starts over at the
+ * instruction @entry, with the startup words at the top of its stack, as
+ * thread_spawn_at() does for a new thread. Does not return.
+ */
+void thread_restart_at(void *entry, const unsigned long *startup_words,
+		       size_t word_count);
 /* pauses the calling thread so that the others can have their turn */
 void thread_yield(void);
 /* ends the calling thread; returning from its function does the same */

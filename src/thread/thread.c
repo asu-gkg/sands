@@ -180,26 +180,34 @@ int thread_spawn_with(const struct thread_registers *registers)
 	return thread_id;
 }
 
+/*
+ * Puts the startup words at the top of a thread's stack, at an address that
+ * is a multiple of 16 as the processor wants, and returns that address: a
+ * starting program has its stack pointer there.
+ */
+static unsigned long place_startup_words(int thread_id,
+					 const unsigned long *startup_words,
+					 size_t word_count)
+{
+	size_t startup_size = word_count * sizeof(unsigned long);
+	uintptr_t startup_block = stack_top(thread_id) - startup_size;
+
+	startup_block = startup_block - startup_block % 16;
+	memcpy((void *)startup_block, startup_words, startup_size);
+	return startup_block;
+}
+
 /* thread_spawn_at - prepares a thread that starts at the instruction @entry */
 int thread_spawn_at(void *entry, const unsigned long *startup_words,
 		    size_t word_count)
 {
 	struct thread_registers registers = { .rip = (unsigned long)entry };
 	int thread_id = thread_spawn_with(&registers);
-	size_t startup_size = word_count * sizeof(unsigned long);
-	uintptr_t startup_block;
 
 	if (thread_id < 0)
 		return -1;
-	/*
-	 * The startup words go at the top of the thread's stack, at an
-	 * address that is a multiple of 16 as the processor wants. The
-	 * program starts with its stack pointer there.
-	 */
-	startup_block = stack_top(thread_id) - startup_size;
-	startup_block = startup_block - startup_block % 16;
-	memcpy((void *)startup_block, startup_words, startup_size);
-	area->threads[thread_id].registers.rsp = startup_block;
+	area->threads[thread_id].registers.rsp =
+		place_startup_words(thread_id, startup_words, word_count);
 	return thread_id;
 }
 
@@ -260,4 +268,21 @@ void thread_wake(int thread_id)
 
 	if (thread->state == THREAD_ASLEEP)
 		thread->state = THREAD_RUNNABLE;
+}
+
+/* thread_set_fs_base_of - sets the FS value another thread will start with */
+void thread_set_fs_base_of(int thread_id, unsigned long address)
+{
+	area->threads[thread_id].fs_base = address;
+}
+
+/* thread_restart_at - the caller starts over at @entry with a fresh stack */
+void thread_restart_at(void *entry, const unsigned long *startup_words,
+		       size_t word_count)
+{
+	struct thread_registers registers = { .rip = (unsigned long)entry };
+
+	registers.rsp = place_startup_words(area->running_thread,
+					    startup_words, word_count);
+	thread_restart_with(&registers);
 }
