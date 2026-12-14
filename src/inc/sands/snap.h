@@ -11,6 +11,10 @@
  * A snapshot is kept for as long as something needs it: the caller who took
  * it, a snapshot that has it as parent, or the memory currently equal to it.
  * When nothing needs it any more, its pages are freed.
+ *
+ * A snapshot that only its single child still needs is folded into that
+ * child: the child keeps the pages it lacked, and older versions of pages
+ * the child stores itself are freed. This keeps chains short.
  */
 
 #pragma once

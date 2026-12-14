@@ -57,12 +57,68 @@ static void unhold(struct snap *snap)
 	}
 }
 
+/* returns true if @snap itself stores page @page_number */
+static bool stores_page(const struct snap *snap, size_t page_number)
+{
+	size_t i;
+
+	for (i = 0; i < snap->page_count; i++) {
+		if (snap->page_numbers[i] == page_number)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Folds the parent of @snap into @snap, and frees the parent. This is only
+ * right when @snap is the one thing that still needs the parent.
+ */
+static void absorb_parent(struct snap *snap)
+{
+	struct snap *parent = snap->parent;
+	size_t most_pages = snap->page_count + parent->page_count;
+	size_t i;
+
+	snap->page_numbers = realloc(snap->page_numbers,
+				     most_pages * sizeof(size_t));
+	snap->pages = realloc(snap->pages,
+			      most_pages * sizeof(struct stored_page *));
+
+	for (i = 0; i < parent->page_count; i++) {
+		if (stores_page(snap, parent->page_numbers[i])) {
+			/* @snap has a newer version: the old one can go */
+			store_drop(parent->pages[i]);
+			continue;
+		}
+		snap->page_numbers[snap->page_count] = parent->page_numbers[i];
+		snap->pages[snap->page_count] = parent->pages[i];
+		snap->page_count = snap->page_count + 1;
+	}
+
+	/* @snap takes over the parent's hold on the grandparent */
+	snap->parent = parent->parent;
+	free(parent->page_numbers);
+	free(parent->pages);
+	free(parent);
+}
+
+/* shortens the chain from @snap upwards by folding away unneeded parents */
+static void compact_chain(struct snap *snap)
+{
+	while (snap != NULL) {
+		while (snap->parent != NULL && snap->parent->holder_count == 1)
+			absorb_parent(snap);
+		snap = snap->parent;
+	}
+}
+
 /* makes @snap the snapshot that the memory is equal to */
 static void set_current_snap(struct snap *snap)
 {
 	hold(snap);
 	unhold(current_snap);
 	current_snap = snap;
+	compact_chain(current_snap);
 }
 
 /* snap_take - stores the pages written since the current snapshot */
@@ -95,6 +151,7 @@ struct snap *snap_take(void)
 void snap_release(struct snap *snap)
 {
 	unhold(snap);
+	compact_chain(current_snap);
 }
 
 /* snap_total_stored_size - bytes stored by all the snapshots still kept */
