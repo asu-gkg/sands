@@ -69,36 +69,42 @@ void memory_clear_dirty(void)
 	close(file);
 }
 
-/* returns true if the kernel's record for a page has the soft-dirty mark */
-static bool page_is_dirty(int pagemap_file, size_t page_number)
+/*
+ * Reads the kernel's records for all the pages of the block into @entries.
+ * The file holds one 64-bit entry for every page of our address space, in
+ * address order, so the block's entries sit next to each other.
+ */
+static void read_page_entries(uint64_t *entries)
 {
-	/* the file holds one 64-bit entry per page of our address space */
-	uint64_t entry;
-	uintptr_t page_address = (uintptr_t)memory_page(page_number);
-	off_t entry_offset = page_address / MEMORY_PAGE_SIZE * sizeof(entry);
-	uint64_t soft_dirty_mark = 1ULL << 55;
+	int pagemap_file = open("/proc/self/pagemap", O_RDONLY);
+	uintptr_t first_page_address = (uintptr_t)block;
+	off_t first_entry_offset =
+		first_page_address / MEMORY_PAGE_SIZE * sizeof(uint64_t);
+	ssize_t entries_size = page_count * sizeof(uint64_t);
 
-	if (pread(pagemap_file, &entry, sizeof(entry), entry_offset)
-	    != sizeof(entry))
+	if (pagemap_file < 0)
 		abort();
-	return (entry & soft_dirty_mark) != 0;
+	if (pread(pagemap_file, entries, entries_size, first_entry_offset)
+	    != entries_size)
+		abort();
+	close(pagemap_file);
 }
 
 /* memory_list_dirty_pages - finds the pages written since the last clear */
 size_t memory_list_dirty_pages(size_t *page_numbers)
 {
-	int pagemap_file = open("/proc/self/pagemap", O_RDONLY);
+	uint64_t *entries = malloc(page_count * sizeof(uint64_t));
+	uint64_t soft_dirty_mark = 1ULL << 55;
 	size_t dirty_count = 0;
 	size_t page_number;
 
-	if (pagemap_file < 0)
-		abort();
+	read_page_entries(entries);
 	for (page_number = 0; page_number < page_count; page_number++) {
-		if (!page_is_dirty(pagemap_file, page_number))
+		if ((entries[page_number] & soft_dirty_mark) == 0)
 			continue;
 		page_numbers[dirty_count] = page_number;
 		dirty_count = dirty_count + 1;
 	}
-	close(pagemap_file);
+	free(entries);
 	return dirty_count;
 }
