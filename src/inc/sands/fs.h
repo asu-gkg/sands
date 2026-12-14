@@ -46,3 +46,12 @@ enum fs_kind {
 
 /* sets up an empty file system in the @size bytes at @area (all zeroes) */
 void fs_init(void *area, size_t size);
+
+/*
+ * Paths look like "/notes/todo.txt" and always start from the top directory,
+ * "/". The functions below return a negative error number when they fail,
+ * for example -ENOENT if there is no such file.
+ */
+
+/* returns the number of the file or directory at @path */
+int fs_lookup(const char *path);
