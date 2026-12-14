@@ -108,6 +108,16 @@ static double now_ms(void)
 }
 
 /*
+ * All agents replay the same run. So that they do not all want the box at
+ * the same instants, each wait is made longer or shorter by a random part:
+ * this returns a factor between 0.5 and 1.5.
+ */
+static double spread(void)
+{
+	return 0.5 + (double)rand() / RAND_MAX;
+}
+
+/*
  * Moves @agent past the restores that come next in the run. Going back
  * to an earlier step needs no box: the agent's state simply becomes the
  * snapshot of that step. Then notes when its next answer will arrive.
@@ -122,7 +132,7 @@ static void look_ahead(struct agent *agent)
 		step = &steps[agent->next_step];
 	}
 	if (agent->next_step < step_count)
-		agent->ready_at_ms = now_ms() + step->wait_ms;
+		agent->ready_at_ms = now_ms() + step->wait_ms * spread();
 }
 
 /* gives @agent the box for one step: its memory comes in, and goes out */
@@ -139,13 +149,86 @@ static void serve(struct agent *agent)
 	look_ahead(agent);
 }
 
+/* the unfinished agent whose answer arrives first; NULL if all are done */
+static struct agent *next_agent(void)
+{
+	struct agent *first = NULL;
+	int number;
+
+	for (number = 0; number < agent_count; number++) {
+		if (agents[number].next_step == step_count)
+			continue;
+		if (first == NULL ||
+		    agents[number].ready_at_ms < first->ready_at_ms)
+			first = &agents[number];
+	}
+	return first;
+}
+
+/* sleeps until the clock shows @time_ms; returns at once if it is later */
+static void wait_until(double time_ms)
+{
+	struct timespec wake_time;
+
+	wake_time.tv_sec = (time_t)(time_ms / 1000.0);
+	wake_time.tv_nsec = (long)((time_ms - wake_time.tv_sec * 1000.0) *
+				   1000000.0);
+	clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &wake_time, NULL);
+}
+
+static int compare_times(const void *first, const void *second)
+{
+	double first_time = *(const double *)first;
+	double second_time = *(const double *)second;
+
+	if (first_time < second_time)
+		return -1;
+	return first_time > second_time;
+}
+
+/*
+ * Serves every agent until all have finished the run. Prints how long the
+ * answers had to wait because the box was busy with another agent, and
+ * how much of the time the box was busy at all.
+ */
+static void serve_all(void)
+{
+	double *delays = malloc(agent_count * step_count * sizeof(double));
+	double start_ms = now_ms();
+	double busy_ms = 0, serve_start_ms, run_ms;
+	struct agent *agent;
+	int served = 0;
+
+	while ((agent = next_agent()) != NULL) {
+		wait_until(agent->ready_at_ms);
+		serve_start_ms = now_ms();
+		delays[served] = serve_start_ms - agent->ready_at_ms;
+		served = served + 1;
+		serve(agent);
+		busy_ms = busy_ms + now_ms() - serve_start_ms;
+	}
+	run_ms = now_ms() - start_ms;
+	qsort(delays, served, sizeof(double), compare_times);
+	printf("%d agents did %d steps in %.1f s\n", agent_count, served,
+	       run_ms / 1000.0);
+	printf("a step waited for the box: %.2f ms in the middle case, "
+	       "%.2f ms for 99 of 100, %.2f ms at worst\n",
+	       delays[served / 2], delays[served * 99 / 100],
+	       delays[served - 1]);
+	printf("the box was busy %.0f%% of the time, %.2f ms for a step\n",
+	       100.0 * busy_ms / run_ms, busy_ms / served);
+}
+
 int main(int argument_count, char **arguments)
 {
+	const char *python = getenv("SANDS_PYTHON");
+	struct snap *prepared;
 	FILE *schedule;
+	int number;
 
-	if (argument_count != 5) {
-		puts("usage: serve_agents WORKER_DIRECTORY REPOSITORY "
-		     "SCHEDULE AGENT_COUNT");
+	if (python == NULL || argument_count != 5) {
+		puts("usage: SANDS_PYTHON=... serve_agents WORKER_DIRECTORY "
+		     "REPOSITORY SCHEDULE AGENT_COUNT");
 		return 1;
 	}
 	schedule = fopen(arguments[3], "r");
@@ -154,6 +237,23 @@ int main(int argument_count, char **arguments)
 		return 1;
 	}
 	load_schedule(schedule);
-	printf("the recorded run has %d steps\n", step_count);
+
+	box_init();
+	if (!worker_import(python, arguments[1]) ||
+	    !worker_start(python, arguments[2])) {
+		puts("could not start the worker on the repository");
+		return 1;
+	}
+	/* every agent starts as this one snapshot of the prepared worker */
+	prepared = box_commit();
+	agent_count = atoi(arguments[4]);
+	agents = calloc(agent_count, sizeof(struct agent));
+	for (number = 0; number < agent_count; number++) {
+		agents[number].state = prepared;
+		look_ahead(&agents[number]);
+	}
+	serve_all();
+	printf("all agents together: %zu MB of snapshots\n",
+	       box_stored_size() / (1024 * 1024));
 	return 0;
 }
