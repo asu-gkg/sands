@@ -5,11 +5,16 @@
  * box's memory, so a copy of that memory captures every thread at once.
  */
 
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <string.h>
 #include <ucontext.h>
 
 #include <sands/thread.h>
 
 #define THREAD_STACK_SIZE	(64 * 1024)
+/* room at the top of a stack for what a program looks at when it starts */
+#define STARTUP_BLOCK_SIZE	64
 
 enum thread_state {
 	THREAD_UNUSED = 0,	/* this entry of the table is free */
@@ -112,5 +117,38 @@ int thread_spawn(void (*function)(void))
 	thread->registers.uc_stack.ss_sp = area->stacks[thread_id];
 	thread->registers.uc_stack.ss_size = THREAD_STACK_SIZE;
 	makecontext(&thread->registers, start_thread, 0);
+	return thread_id;
+}
+
+/* thread_spawn_at - prepares a thread that starts at the instruction @entry */
+int thread_spawn_at(void *entry)
+{
+	struct thread *thread;
+	uintptr_t stack_top;
+	greg_t *registers;
+	int thread_id = find_unused_thread();
+
+	if (thread_id < 0)
+		return -1;
+	thread = &area->threads[thread_id];
+	thread->state = THREAD_RUNNABLE;
+	thread->function = NULL;
+
+	/*
+	 * A program looks for its arguments at the top of its stack when it
+	 * starts. Zeroes there mean "no arguments". The processor wants the
+	 * stack's address to be a multiple of 16 at this point.
+	 */
+	stack_top = (uintptr_t)area->stacks[thread_id] + THREAD_STACK_SIZE;
+	stack_top = stack_top - STARTUP_BLOCK_SIZE;
+	stack_top = stack_top - stack_top % 16;
+	memset((void *)stack_top, 0, STARTUP_BLOCK_SIZE);
+
+	/* the thread's first turn begins at @entry, on that stack */
+	getcontext(&thread->registers);
+	registers = thread->registers.uc_mcontext.gregs;
+	registers[REG_RIP] = (greg_t)entry;
+	registers[REG_RSP] = (greg_t)stack_top;
+	registers[REG_RDX] = 0;
 	return thread_id;
 }

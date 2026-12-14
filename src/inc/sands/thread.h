@@ -20,6 +20,11 @@
 
 /* starts a new thread in @function; returns its id, or -1 if the box is full */
 int thread_spawn(void (*function)(void));
+/*
+ * Starts a new thread at the instruction @entry: the start of a program
+ * that the loader put in the box. Returns its id, or -1 if the box is full.
+ */
+int thread_spawn_at(void *entry);
 /* pauses the calling thread so that the others can have their turn */
 void thread_yield(void);
 /* ends the calling thread; returning from its function does the same */
