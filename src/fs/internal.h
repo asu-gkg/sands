@@ -46,3 +46,6 @@ void inode_set_size(int number, size_t size);
 
 /* directories; names are shorter than FS_NAME_SIZE */
 int dir_find(int directory, const char *name);
+int dir_add(int directory, const char *name, int number);
+int dir_remove(int directory, const char *name);
+int dir_next(int directory, size_t *position, char *name);

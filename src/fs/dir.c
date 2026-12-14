@@ -58,3 +58,54 @@ int dir_find(int directory, const char *name)
 		return -ENOENT;		/* "no such file or directory" */
 	return entry.number;
 }
+
+/* dir_add - adds an entry called @name for file @number */
+int dir_add(int directory, const char *name, int number)
+{
+	struct dir_entry entry;
+	long position = find_entry(directory, "", &entry);
+
+	if (strlen(name) >= FS_NAME_SIZE)
+		return -ENAMETOOLONG;
+	/* no empty entry to reuse: add one at the end */
+	if (position < 0)
+		position = inode_get(directory)->size / sizeof(entry);
+
+	memset(&entry, 0, sizeof(entry));
+	entry.number = number;
+	strcpy(entry.name, name);
+	write_entry(directory, position, &entry);
+	return 0;
+}
+
+/* dir_remove - empties the entry called @name */
+int dir_remove(int directory, const char *name)
+{
+	struct dir_entry entry;
+	long position = find_entry(directory, name, &entry);
+
+	if (position < 0)
+		return -ENOENT;
+	memset(&entry, 0, sizeof(entry));
+	write_entry(directory, position, &entry);
+	return 0;
+}
+
+/*
+ * dir_next - finds the first entry in use at or after *@position. Copies its
+ * name to @name, moves *@position past it and returns its number; returns 0
+ * when there are no more entries.
+ */
+int dir_next(int directory, size_t *position, char *name)
+{
+	struct dir_entry entry;
+
+	while (read_entry(directory, *position, &entry)) {
+		*position = *position + 1;
+		if (entry.number == 0)
+			continue;
+		strcpy(name, entry.name);
+		return entry.number;
+	}
+	return 0;
+}
