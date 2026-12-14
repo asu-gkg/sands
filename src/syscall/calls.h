@@ -1,0 +1,12 @@
+/*
+ * calls.h - what each system call does for a program in the box
+ */
+
+#pragma once
+
+/*
+ * Performs system call @number with its six @arguments on behalf of the
+ * calling thread, and returns the result the program should see: zero or
+ * more for success, a negative error number for failure.
+ */
+long calls_handle(long number, const long *arguments);
