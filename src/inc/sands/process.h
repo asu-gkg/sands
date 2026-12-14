@@ -52,7 +52,7 @@ enum open_kind {
 	OPEN_PIPE_READER,	/* the reading end of a pipe */
 	OPEN_PIPE_WRITER,	/* the writing end of a pipe */
 	OPEN_RANDOM,		/* /dev/urandom: reads give random bytes */
-	OPEN_NOTHING,		/* /dev/null: reads give nothing, writes vanish */
+	OPEN_NOTHING,		/* /dev/null: reads give nothing, writes go */
 };
 
 /*
