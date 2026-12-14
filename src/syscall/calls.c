@@ -38,6 +38,15 @@ static long pass_terminal_call(long number, const long *arguments)
 	return pass_to_linux(number, arguments);
 }
 
+/* newfstatat: with an empty path it means the open file, else the path */
+static long handle_newfstatat(int descriptor, const char *path,
+			      struct stat *description)
+{
+	if (path[0] == '\0')
+		return call_describe_open(descriptor, description);
+	return call_describe_path(path, description);
+}
+
 /* arch_prctl: the only request we know is "set my FS register" */
 static long handle_arch_prctl(long request, unsigned long address)
 {
@@ -67,10 +76,21 @@ long calls_handle(long number, const long *arguments)
 		return call_write(arguments[0], (const void *)arguments[1],
 				  arguments[2]);
 
+	case SYS_lseek:
+		return call_seek(arguments[0], arguments[1], arguments[2]);
+	case SYS_fstat:
+		return call_describe_open(arguments[0], (void *)arguments[1]);
+	case SYS_stat:
+	case SYS_lstat:
+		return call_describe_path((const char *)arguments[0],
+					  (void *)arguments[1]);
+	case SYS_newfstatat:
+		return handle_newfstatat(arguments[0],
+					 (const char *)arguments[1],
+					 (void *)arguments[2]);
+
 	/* other calls on the terminal are done by Linux */
 	case SYS_writev:
-	case SYS_fstat:
-	case SYS_newfstatat:
 	case SYS_ioctl:
 		return pass_terminal_call(number, arguments);
 

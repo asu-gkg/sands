@@ -9,9 +9,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <sands/fs.h>
+#include <sands/memory.h>
 #include <sands/process.h>
 
 #include "calls.h"
@@ -78,4 +81,71 @@ long call_write(int descriptor, const void *buffer, size_t count)
 	if (done > 0)
 		file->position = file->position + done;
 	return done;
+}
+
+/* lseek: moves the open file's position; returns the new position */
+long call_seek(int descriptor, long offset, int from)
+{
+	struct open_file *file = process_open_file(descriptor);
+	long position;
+
+	if (file == NULL)
+		return -EBADF;
+	if (file->is_terminal)
+		return -ESPIPE;		/* "a terminal has no positions" */
+
+	if (from == SEEK_SET)
+		position = offset;
+	else if (from == SEEK_CUR)
+		position = file->position + offset;
+	else if (from == SEEK_END)
+		position = fs_size_of(file->number) + offset;
+	else
+		return -EINVAL;
+	if (position < 0)
+		return -EINVAL;
+	file->position = position;
+	return position;
+}
+
+/* fills in what the "stat" calls report about file or directory @number */
+static void describe(int number, struct stat *description)
+{
+	memset(description, 0, sizeof(*description));
+	description->st_ino = number;
+	description->st_nlink = 1;
+	description->st_size = fs_size_of(number);
+	description->st_blksize = MEMORY_PAGE_SIZE;
+	/* the kind, plus who may read, write and enter it */
+	if (fs_kind_of(number) == FS_DIRECTORY)
+		description->st_mode = S_IFDIR | 0755;
+	else
+		description->st_mode = S_IFREG | 0644;
+}
+
+/* fstat: describes an open file */
+long call_describe_open(int descriptor, struct stat *description)
+{
+	struct open_file *file = process_open_file(descriptor);
+
+	if (file == NULL)
+		return -EBADF;
+	if (file->is_terminal) {
+		if (fstat(descriptor, description) != 0)
+			return -errno;
+		return 0;
+	}
+	describe(file->number, description);
+	return 0;
+}
+
+/* stat: describes the file at @path */
+long call_describe_path(const char *path, struct stat *description)
+{
+	int number = fs_lookup(path);
+
+	if (number < 0)
+		return number;
+	describe(number, description);
+	return 0;
 }

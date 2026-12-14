@@ -4,6 +4,9 @@
 
 #pragma once
 
+#include <stddef.h>
+#include <sys/stat.h>
+
 /*
  * Performs system call @number with its six @arguments on behalf of the
  * calling thread, and returns the result the program should see: zero or
@@ -16,3 +19,6 @@ long call_open(const char *path, int flags);
 long call_close(int descriptor);
 long call_read(int descriptor, void *buffer, size_t count);
 long call_write(int descriptor, const void *buffer, size_t count);
+long call_seek(int descriptor, long offset, int from);
+long call_describe_open(int descriptor, struct stat *description);
+long call_describe_path(const char *path, struct stat *description);
