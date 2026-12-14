@@ -6,6 +6,7 @@
  * read them back to learn which pages of the block were written since.
  */
 
+#define _GNU_SOURCE
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -21,24 +22,26 @@ static size_t page_count;
 void *memory_create(size_t size)
 {
 	size_t block_size;
-	char *mapping;
+	char *region;
 
 	page_count = size / MEMORY_PAGE_SIZE;
 	if (size % MEMORY_PAGE_SIZE != 0)
 		page_count = page_count + 1;
 	block_size = page_count * MEMORY_PAGE_SIZE;
 
-	/*
-	 * Reserve one extra page before the block and one after it, and
-	 * leave both unusable. They keep the kernel from joining the block
-	 * with a neighbouring mapping, which would confuse dirty tracking.
-	 */
-	mapping = mmap(NULL, block_size + 2 * MEMORY_PAGE_SIZE, PROT_NONE,
-		       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	if (mapping == MAP_FAILED)
+	if (block_size > MEMORY_REGION_SIZE)
 		abort();
-	block = mapping + MEMORY_PAGE_SIZE;
-	if (mprotect(block, block_size, PROT_READ | PROT_WRITE) != 0)
+
+	/* claim the whole region, so that nothing else can ever land in it */
+	region = mmap((void *)MEMORY_ADDRESS, MEMORY_REGION_SIZE, PROT_NONE,
+		      MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE |
+		      MAP_FIXED_NOREPLACE, -1, 0);
+	if (region != (void *)MEMORY_ADDRESS)
+		abort();
+
+	/* the block is its first part; programs loaded into it must run */
+	block = region;
+	if (mprotect(block, block_size, PROT_READ | PROT_WRITE | PROT_EXEC))
 		abort();
 
 	/* a new block has not been written yet */

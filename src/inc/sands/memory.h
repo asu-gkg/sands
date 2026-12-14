@@ -3,6 +3,11 @@
  *
  * The block remembers which of its pages have been written. A snapshot uses
  * this to save only the pages that changed since the previous snapshot.
+ *
+ * The block always starts at the same address, MEMORY_ADDRESS, inside a
+ * region that nothing else may use. So a program in the box can be told
+ * apart from our own code by its address alone, and a snapshot can be put
+ * back in any process, since the addresses inside it stay valid.
  */
 
 #pragma once
@@ -12,7 +17,11 @@
 
 #define MEMORY_PAGE_SIZE	4096
 
-/* makes the block: at least @size bytes, all zeroes; returns its start */
+/* where the block starts, and how much address space is kept for it */
+#define MEMORY_ADDRESS		0x700000000000UL
+#define MEMORY_REGION_SIZE	(1UL << 32)
+
+/* makes the block: at least @size bytes, all zeroes; returns MEMORY_ADDRESS */
 void *memory_create(size_t size);
 /* how many pages the block has */
 size_t memory_page_count(void);
