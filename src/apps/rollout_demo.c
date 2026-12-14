@@ -12,9 +12,8 @@
 
 #define COPY_COUNT	3
 
-/* everything inside the box: its files, and a terminal to talk through */
+/* a terminal to talk to the shell through; it lives in the box's data */
 struct machine {
-	struct filesystem	fs;
 	char			command[128];
 	char			output[SHELL_OUTPUT_SIZE];
 };
@@ -32,8 +31,7 @@ static void shell_program(void)
 
 	for (;;) {
 		thread_yield();
-		shell_run_command(&machine->fs, machine->command,
-				  machine->output);
+		shell_run_command(machine->command, machine->output);
 	}
 }
 
