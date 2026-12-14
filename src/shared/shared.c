@@ -61,3 +61,62 @@ void shared_unlock(void)
 {
 	pthread_mutex_unlock(&region->lock);
 }
+
+/* every block starts with a note of its size, which shared_free() reads */
+struct block_header {
+	size_t	unit_count;
+};
+
+/* returns how many units a block needs to hold @size bytes and its header */
+static size_t units_needed(size_t size)
+{
+	size_t block_size = sizeof(struct block_header) + size;
+	size_t unit_count = block_size / BLOCK_UNIT;
+
+	if (block_size % BLOCK_UNIT != 0)
+		unit_count = unit_count + 1;
+	if (unit_count > MOST_UNITS)
+		abort();
+	return unit_count;
+}
+
+/* takes a block of @unit_count units: a returned one if any, else a new one */
+static struct block_header *take_block(size_t unit_count)
+{
+	struct free_block *returned = region->free_blocks[unit_count];
+	struct block_header *block;
+
+	if (returned != NULL) {
+		region->free_blocks[unit_count] = returned->next;
+		return (struct block_header *)returned;
+	}
+
+	if (region->used_size + unit_count * BLOCK_UNIT > REGION_SIZE)
+		abort();
+	block = (struct block_header *)((char *)region + region->used_size);
+	region->used_size = region->used_size + unit_count * BLOCK_UNIT;
+	return block;
+}
+
+/* shared_alloc - returns @size bytes of shared memory, all zeroes */
+void *shared_alloc(size_t size)
+{
+	size_t unit_count = units_needed(size);
+	struct block_header *block = take_block(unit_count);
+	void *memory = block + 1;	/* what follows the header */
+
+	block->unit_count = unit_count;
+	memset(memory, 0, size);
+	return memory;
+}
+
+/* shared_free - puts the block on the list of returned blocks of its size */
+void shared_free(void *memory)
+{
+	struct block_header *block = (struct block_header *)memory - 1;
+	size_t unit_count = block->unit_count;
+	struct free_block *returned = (struct free_block *)block;
+
+	returned->next = region->free_blocks[unit_count];
+	region->free_blocks[unit_count] = returned;
+}
