@@ -1,9 +1,11 @@
 # Makefile - builds every program in src/apps/ and src/tests/ into build/
 
 CC	= gcc
-CFLAGS	= -g -Og -Wall -Wextra -Isrc/inc
+CFLAGS	= -g -Og -pthread -Wall -Wextra -Isrc/inc
 
-lib_src	 = $(wildcard src/box/*.c src/fs/*.c src/shell/*.c src/thread/*.c src/memory/*.c src/snap/*.c src/store/*.c)
+# every .c file under src/ except the programs themselves
+all_src	 = $(wildcard src/*/*.c)
+lib_src	 = $(filter-out src/apps/% src/tests/%, $(all_src))
 lib_hdr	 = $(wildcard src/inc/sands/*.h)
 programs = $(patsubst %.c,build/%,$(notdir $(wildcard src/apps/*.c src/tests/*.c)))
 
