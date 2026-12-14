@@ -13,8 +13,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* a name in a directory takes fewer bytes than this */
-#define FS_NAME_SIZE	60
+/* a name in a directory takes fewer bytes than this, as on Linux */
+#define FS_NAME_SIZE	256
 
 /* what a number stands for */
 enum fs_kind {

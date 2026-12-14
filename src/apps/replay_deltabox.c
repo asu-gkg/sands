@@ -137,8 +137,11 @@ static void fill_box(const char *python, const char *worker_directory,
 	import_program("/usr/bin/git");
 	import_program("/usr/bin/grep");
 	fs_create_directory(FS_TOP, "/tmp");
-	import_from_host(worker_directory, "/app");
-	import_from_host(repository, "/testbed");
+	if (import_from_host(worker_directory, "/app") < 0 ||
+	    import_from_host(repository, "/testbed") < 0) {
+		puts("could not copy the worker or the repository in");
+		exit(1);
+	}
 }
 
 int main(int argument_count, char **arguments)
