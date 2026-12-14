@@ -154,13 +154,48 @@ static void set_current_snap(struct snap *snap)
 	compact_chain(current_snap);
 }
 
-/* stores the pages written since the current snapshot; needs the lock */
+/* returns the stored page @page_number had at @snap; NULL means zeroes */
+static struct stored_page *find_stored(const struct snap *snap,
+				       size_t page_number)
+{
+	if (snap == NULL)
+		return NULL;
+	return index_get(snap->index, page_number);
+}
+
+/* returns what page @page_number held at @snap; NULL means all zeroes */
+static const char *find_page(const struct snap *snap, size_t page_number)
+{
+	struct stored_page *page = find_stored(snap, page_number);
+
+	if (page == NULL)
+		return NULL;
+	return store_content(page);
+}
+
+/* whether page @page_number holds now what it held at the current snapshot */
+static bool is_unchanged(size_t page_number)
+{
+	static const char zeroes[MEMORY_PAGE_SIZE];
+	const char *before = find_page(current_snap, page_number);
+
+	if (before == NULL)
+		before = zeroes;
+	return memcmp(before, memory_page(page_number),
+		      MEMORY_PAGE_SIZE) == 0;
+}
+
+/*
+ * Stores the pages changed since the current snapshot; needs the lock.
+ * A page that was written but holds what it held before is left out.
+ */
 static struct snap *take(void)
 {
 	size_t *dirty_pages = malloc(memory_page_count() * sizeof(size_t));
 	size_t dirty_count = memory_list_dirty_pages(dirty_pages);
 	struct snap *snap = shared_alloc(sizeof(*snap));
 	unsigned long maker = index_new_maker(last_index_maker);
+	struct stored_page *stored;
 	size_t page_number;
 	size_t i;
 
@@ -169,24 +204,26 @@ static struct snap *take(void)
 		snap->index = index_share(current_snap->index);
 	hold(snap->parent);
 	hold(snap);	/* for the caller, until snap_release() */
-	snap->page_count = dirty_count;
 	snap->page_numbers = shared_alloc(dirty_count * sizeof(size_t));
 	snap->pages = shared_alloc(dirty_count * sizeof(struct stored_page *));
-	memcpy(snap->page_numbers, dirty_pages, dirty_count * sizeof(size_t));
-	free(dirty_pages);
 
-	for (i = 0; i < snap->page_count; i++) {
-		page_number = snap->page_numbers[i];
-		snap->pages[i] = store_put(memory_page(page_number));
-		index_set(&snap->index, page_number, snap->pages[i], maker);
-		if (snap->pages[i] != NULL)
+	for (i = 0; i < dirty_count; i++) {
+		page_number = dirty_pages[i];
+		if (is_unchanged(page_number))
 			continue;
-
-		/* the store is full: undo, and leave the memory as it was */
-		snap->page_count = i;
-		unhold(snap);
-		return NULL;
+		stored = store_put(memory_page(page_number));
+		if (stored == NULL) {
+			/* the store is full: undo; the memory stays as it was */
+			free(dirty_pages);
+			unhold(snap);
+			return NULL;
+		}
+		snap->page_numbers[snap->page_count] = page_number;
+		snap->pages[snap->page_count] = stored;
+		snap->page_count = snap->page_count + 1;
+		index_set(&snap->index, page_number, stored, maker);
 	}
+	free(dirty_pages);
 
 	/* the memory now equals this snapshot, with nothing written since */
 	set_current_snap(snap);
@@ -305,25 +342,6 @@ size_t snap_total_stored_size(void)
 size_t snap_stored_size(const struct snap *snap)
 {
 	return snap->page_count * MEMORY_PAGE_SIZE;
-}
-
-/* returns the stored page @page_number had at @snap; NULL means zeroes */
-static struct stored_page *find_stored(const struct snap *snap,
-				       size_t page_number)
-{
-	if (snap == NULL)
-		return NULL;
-	return index_get(snap->index, page_number);
-}
-
-/* returns what page @page_number held at @snap; NULL means all zeroes */
-static const char *find_page(const struct snap *snap, size_t page_number)
-{
-	struct stored_page *page = find_stored(snap, page_number);
-
-	if (page == NULL)
-		return NULL;
-	return store_content(page);
 }
 
 /* puts page @page_number back to what it was at @snap */
