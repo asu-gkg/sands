@@ -169,3 +169,48 @@ int fs_delete(const char *path)
 	inode_free(number);
 	return 0;
 }
+
+/* fs_kind_of - whether @number is a file, a directory, or nothing */
+enum fs_kind fs_kind_of(int number)
+{
+	return inode_get(number)->kind;
+}
+
+/* fs_size_of - how many bytes file @number holds */
+size_t fs_size_of(int number)
+{
+	return inode_get(number)->size;
+}
+
+/* fs_read_at - reads up to @count bytes of file @number, from @offset on */
+long fs_read_at(int number, void *buffer, size_t count, size_t offset)
+{
+	if (inode_get(number)->kind != FS_FILE)
+		return -EISDIR;		/* "that is a directory" */
+	return inode_read(number, buffer, count, offset);
+}
+
+/* fs_write_at - writes @count bytes into file @number, from @offset on */
+long fs_write_at(int number, const void *buffer, size_t count, size_t offset)
+{
+	if (inode_get(number)->kind != FS_FILE)
+		return -EISDIR;
+	return inode_write(number, buffer, count, offset);
+}
+
+/* fs_set_size - makes file @number hold exactly @size bytes */
+int fs_set_size(int number, size_t size)
+{
+	if (inode_get(number)->kind != FS_FILE)
+		return -EISDIR;
+	inode_set_size(number, size);
+	return 0;
+}
+
+/* fs_next_entry - walks the names in directory @directory */
+int fs_next_entry(int directory, size_t *position, char *name)
+{
+	if (inode_get(directory)->kind != FS_DIRECTORY)
+		return -ENOTDIR;
+	return dir_next(directory, position, name);
+}

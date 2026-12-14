@@ -61,3 +61,19 @@ int fs_create_file(const char *path);
 int fs_create_directory(const char *path);
 /* removes the file, or the empty directory, at @path; returns 0 */
 int fs_delete(const char *path);
+
+/* whether @number is a file, a directory, or nothing */
+enum fs_kind fs_kind_of(int number);
+/* how many bytes file @number holds */
+size_t fs_size_of(int number);
+/* read or write @count bytes of file @number starting at byte @offset */
+long fs_read_at(int number, void *buffer, size_t count, size_t offset);
+long fs_write_at(int number, const void *buffer, size_t count, size_t offset);
+/* makes file @number hold exactly @size bytes */
+int fs_set_size(int number, size_t size);
+/*
+ * Walks the names in a directory. Start with *@position at 0. Each call
+ * copies the next name to @name (FS_NAME_SIZE bytes) and returns its
+ * number; it returns 0 when there are no more names.
+ */
+int fs_next_entry(int directory, size_t *position, char *name);
