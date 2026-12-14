@@ -13,18 +13,46 @@
 #include <linux/seccomp.h>
 #include <signal.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <ucontext.h>
+#include <unistd.h>
 
 #include <sands/memory.h>
 #include <sands/syscall.h>
+#include <sands/thread.h>
+
+/* write: the program prints @length bytes; only the terminal is supported */
+static long handle_write(long file, const void *bytes, long length)
+{
+	if (file != STDOUT_FILENO && file != STDERR_FILENO)
+		return -EBADF;	/* "that is not an open file" */
+	return write(file, bytes, length);
+}
 
 /* decides what system call @number does for the program, and its result */
-static long handle_system_call(long number)
+static long handle_system_call(long number, long first, long second,
+			       long third)
 {
-	(void)number;
-	return -ENOSYS;		/* "there is no such system call" */
+	switch (number) {
+	case SYS_write:
+		return handle_write(first, (const void *)second, third);
+	case SYS_sched_yield:
+		/* the program lets others run; it resumes here later */
+		thread_yield();
+		return 0;
+	case SYS_exit:
+	case SYS_exit_group:
+		/* the program is done; this does not return */
+		thread_exit();
+		return 0;
+	default:
+		fprintf(stderr, "box: system call %ld is not supported\n",
+			number);
+		return -ENOSYS;	/* "there is no such system call" */
+	}
 }
 
 /* runs when Linux has stopped a system call made from inside the box */
@@ -35,8 +63,12 @@ static void on_trapped_call(int signal_number, siginfo_t *info, void *context)
 	greg_t *registers = program->uc_mcontext.gregs;
 
 	(void)signal_number;
+	/* Linux passes a call's arguments in RDI, RSI and RDX, in that order */
+	registers[REG_RAX] = handle_system_call(info->si_syscall,
+						registers[REG_RDI],
+						registers[REG_RSI],
+						registers[REG_RDX]);
 	/* the program finds the result in the RAX register when it resumes */
-	registers[REG_RAX] = handle_system_call(info->si_syscall);
 }
 
 /* tells Linux to trap system calls whose instruction is in the box's region */
