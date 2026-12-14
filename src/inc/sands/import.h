@@ -27,3 +27,8 @@ int import_at_same_path(const char *path);
  * Which libraries those are is found out by asking the machine's "ldd".
  */
 int import_program(const char *path);
+/*
+ * Copies the Python interpreter at @python into the box as import_program()
+ * does, and with it the standard library that this Python uses.
+ */
+int import_python(const char *python);
