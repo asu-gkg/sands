@@ -30,6 +30,17 @@
 /* the named pipes on which the worker takes orders and answers them */
 #define ORDERS		"/tmp/agent.in"
 #define ANSWERS		"/tmp/agent.out"
+/* how the worker reaches the language model: it writes the name of its
+ * request to one pipe, and reads from another that the answer is there */
+#define MODEL_REQUESTS	"/tmp/npd_req.fifo"
+#define MODEL_NOTICES	"/tmp/npd_notify.fifo"
+#define MODEL_ANSWERS	"/tmp/npd_responses"
+
+/* what the language model says in this test, one action for each step */
+#define PREPARE	"{\"action\": \"Bash\", \"command\": \"git init -q . && " \
+		"git add . && git -c user.name=a -c user.email=a@b " \
+		"commit -q -m first && git log --oneline\"}"
+#define LOOK	"{\"action\": \"ViewCode\", \"path\": \"calc.py\"}"
 
 /* the pipe that programs in the box find under the name @path */
 static int named_pipe(const char *path)
@@ -62,6 +73,47 @@ static void receive_line(const char *pipe_path, char *line)
 		}
 	}
 	line[length - 1] = '\0';
+}
+
+/* writes @text as JSON wants a string: in quotes, with \ before " and \ */
+static void quote(const char *text, char *quoted)
+{
+	size_t length = 0;
+	size_t i;
+
+	quoted[length++] = '"';
+	for (i = 0; text[i] != '\0'; i++) {
+		if (text[i] == '"' || text[i] == '\\')
+			quoted[length++] = '\\';
+		quoted[length++] = text[i];
+	}
+	quoted[length++] = '"';
+	quoted[length] = '\0';
+}
+
+/* plays the language model: answers the worker's next request with @action */
+static void answer_as_model(const char *action)
+{
+	char request[200], path[300], quoted[2000], response[2200];
+	int file;
+
+	receive_line(MODEL_REQUESTS, request);	/* the name of the request */
+	quote(action, quoted);
+	snprintf(response, sizeof(response),
+		 "{\"ok\": true, \"content\": %s}", quoted);
+	snprintf(path, sizeof(path), MODEL_ANSWERS "/%s.json", request);
+	file = fs_create_file(FS_TOP, path);
+	fs_write_at(file, response, strlen(response), 0);
+	send_line(MODEL_NOTICES, request);
+}
+
+/* one step of the agent: the worker asks the model, does @action, reports */
+static void take_step(const char *action, char *answer)
+{
+	send_line(ORDERS, "{\"ctrl\": \"step\", \"ctrl_id\": \"step\"}");
+	answer_as_model(action);
+	receive_line(ANSWERS, answer);
+	printf("model:  %s\nworker: %.400s\n\n", action, answer);
 }
 
 /* copies in what the worker needs: programs, its own code, a repository */
@@ -109,6 +161,9 @@ int main(void)
 	send_line(ORDERS, "{\"ctrl\": \"init\", \"ctrl_id\": \"start\", "
 		  "\"repo_path\": \"/repo\", \"task\": \"fix add()\"}");
 	receive_line(ANSWERS, answer);
-	printf("worker, on being told its task:\n  %s\n", answer);
+	printf("worker, on being told its task:\n  %.200s\n\n", answer);
+
+	take_step(PREPARE, answer);
+	take_step(LOOK, answer);
 	return 0;
 }
