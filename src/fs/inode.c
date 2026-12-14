@@ -69,3 +69,84 @@ static int *block_number_place(struct inode *inode, size_t index, bool create)
 	further_numbers = block_address(inode->more_blocks);
 	return &further_numbers[index];
 }
+
+/* one step of reading or writing: the part that falls into a single block */
+struct piece {
+	size_t	block_index;	/* which of the file's blocks */
+	size_t	start;		/* where in that block the part begins */
+	size_t	length;
+};
+
+/* returns the piece that starts at byte @position and is at most @most long */
+static struct piece piece_at(size_t position, size_t most)
+{
+	struct piece piece;
+
+	piece.block_index = position / BLOCK_SIZE;
+	piece.start = position % BLOCK_SIZE;
+	piece.length = BLOCK_SIZE - piece.start;
+	if (piece.length > most)
+		piece.length = most;
+	return piece;
+}
+
+/* inode_read - copies up to @count bytes found at @offset into @buffer */
+long inode_read(int number, void *buffer, size_t count, size_t offset)
+{
+	struct inode *inode = inode_get(number);
+	char *destination = buffer;
+	struct piece piece;
+	size_t done = 0;
+	int *place;
+
+	if (offset >= inode->size)
+		return 0;
+	if (count > inode->size - offset)
+		count = inode->size - offset;
+
+	while (done < count) {
+		piece = piece_at(offset + done, count - done);
+		place = block_number_place(inode, piece.block_index, false);
+		if (place == NULL || *place == 0) {
+			/* nothing was ever written here: it reads as zeroes */
+			memset(destination + done, 0, piece.length);
+		} else {
+			memcpy(destination + done,
+			       (char *)block_address(*place) + piece.start,
+			       piece.length);
+		}
+		done = done + piece.length;
+	}
+	return done;
+}
+
+/* inode_write - copies @count bytes from @buffer to @offset, growing it */
+long inode_write(int number, const void *buffer, size_t count, size_t offset)
+{
+	struct inode *inode = inode_get(number);
+	const char *source = buffer;
+	struct piece piece;
+	size_t done = 0;
+	int *place;
+
+	while (done < count) {
+		piece = piece_at(offset + done, count - done);
+		place = block_number_place(inode, piece.block_index, true);
+		if (place != NULL && *place == 0)
+			*place = block_alloc();
+		if (place == NULL || *place < 0) {
+			if (place != NULL)
+				*place = 0;
+			break;	/* out of room: report what was written */
+		}
+		memcpy((char *)block_address(*place) + piece.start,
+		       source + done, piece.length);
+		done = done + piece.length;
+	}
+
+	if (offset + done > inode->size)
+		inode->size = offset + done;
+	if (done == 0 && count > 0)
+		return -ENOSPC;
+	return done;
+}
