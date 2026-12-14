@@ -295,8 +295,9 @@ size_t snap_stored_size(const struct snap *snap)
 	return snap->page_count * MEMORY_PAGE_SIZE;
 }
 
-/* returns what page @page_number held at @snap; NULL means all zeroes */
-static const char *find_page(const struct snap *snap, size_t page_number)
+/* returns the stored page @page_number had at @snap; NULL means zeroes */
+static struct stored_page *find_stored(const struct snap *snap,
+				       size_t page_number)
 {
 	size_t i;
 
@@ -304,11 +305,21 @@ static const char *find_page(const struct snap *snap, size_t page_number)
 	while (snap != NULL) {
 		for (i = 0; i < snap->page_count; i++) {
 			if (snap->page_numbers[i] == page_number)
-				return store_content(snap->pages[i]);
+				return snap->pages[i];
 		}
 		snap = snap->parent;
 	}
 	return NULL;
+}
+
+/* returns what page @page_number held at @snap; NULL means all zeroes */
+static const char *find_page(const struct snap *snap, size_t page_number)
+{
+	struct stored_page *page = find_stored(snap, page_number);
+
+	if (page == NULL)
+		return NULL;
+	return store_content(page);
 }
 
 /* puts page @page_number back to what it was at @snap */
@@ -397,4 +408,45 @@ void snap_restore(struct snap *target)
 	set_current_snap(target);
 	memory_clear_dirty();
 	shared_unlock();
+}
+
+/* snap_describe - writes one hash per page of the memory as it was at @snap */
+void snap_describe(struct snap *snap, uint64_t *hashes)
+{
+	size_t page_count = memory_page_count();
+	struct stored_page *page;
+	size_t page_number;
+
+	shared_lock();
+	for (page_number = 0; page_number < page_count; page_number++) {
+		page = find_stored(snap, page_number);
+		hashes[page_number] = 0;
+		if (page != NULL)
+			hashes[page_number] = store_hash_of(page);
+	}
+	shared_unlock();
+}
+
+/* snap_rebuild - builds a snapshot, without parent, from a list of hashes */
+struct snap *snap_rebuild(const uint64_t *hashes)
+{
+	size_t page_count = memory_page_count();
+	struct snap *snap;
+	size_t page_number;
+
+	shared_lock();
+	snap = shared_alloc(sizeof(*snap));
+	hold(snap);	/* for the caller, until snap_release() */
+	snap->page_numbers = shared_alloc(page_count * sizeof(size_t));
+	snap->pages = shared_alloc(page_count * sizeof(struct stored_page *));
+
+	for (page_number = 0; page_number < page_count; page_number++) {
+		if (hashes[page_number] == 0)
+			continue;	/* all zeroes: not stored at all */
+		snap->page_numbers[snap->page_count] = page_number;
+		snap->pages[snap->page_count] = store_find(hashes[page_number]);
+		snap->page_count = snap->page_count + 1;
+	}
+	shared_unlock();
+	return snap;
 }

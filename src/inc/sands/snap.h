@@ -24,6 +24,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 struct snap;
 
@@ -52,6 +53,21 @@ void snap_tag(const char *name, struct snap *snap);
  * had taken it, and gives it up with snap_release().
  */
 struct snap *snap_find_tag(const char *name);
+
+/*
+ * A snapshot can be written down as one hash per page of the memory: the
+ * hash of what that page held, or 0 if it was still all zeroes. That list
+ * and the pages it names are all another machine needs to rebuild it.
+ */
+
+/* writes that list for @snap; @hashes has room for every page */
+void snap_describe(struct snap *snap, uint64_t *hashes);
+/*
+ * Builds a snapshot from such a list. Every page it names must be in the
+ * store already. Returns the snapshot, held for the caller; it has no
+ * parent.
+ */
+struct snap *snap_rebuild(const uint64_t *hashes);
 
 /* how many bytes of page content @snap stores itself, without its parents */
 size_t snap_stored_size(const struct snap *snap);
