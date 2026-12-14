@@ -25,6 +25,33 @@
 #include "calls.h"
 #include "fs_register.h"
 
+/* the registers of the program at the call being handled just now */
+static greg_t *trapped_registers;
+
+/* calls_trapped_registers - copies those registers out for calls.c */
+void calls_trapped_registers(struct thread_registers *registers)
+{
+	greg_t *from = trapped_registers;
+
+	registers->rax = from[REG_RAX];
+	registers->rbx = from[REG_RBX];
+	registers->rcx = from[REG_RCX];
+	registers->rdx = from[REG_RDX];
+	registers->rsi = from[REG_RSI];
+	registers->rdi = from[REG_RDI];
+	registers->rbp = from[REG_RBP];
+	registers->rsp = from[REG_RSP];
+	registers->r8 = from[REG_R8];
+	registers->r9 = from[REG_R9];
+	registers->r10 = from[REG_R10];
+	registers->r11 = from[REG_R11];
+	registers->r12 = from[REG_R12];
+	registers->r13 = from[REG_R13];
+	registers->r14 = from[REG_R14];
+	registers->r15 = from[REG_R15];
+	registers->rip = from[REG_RIP];
+}
+
 /* whether to print every system call a program makes, and its result */
 static bool tracing;
 
@@ -52,6 +79,7 @@ static void on_trapped_call(int signal_number, siginfo_t *info, void *context)
 
 	(void)signal_number;
 	write_fs_register(host_fs_base);
+	trapped_registers = registers;
 
 	/* the program finds the result in the RAX register when it resumes */
 	registers[REG_RAX] = calls_handle(info->si_syscall, arguments);

@@ -4,8 +4,11 @@
 
 #pragma once
 
+#include <poll.h>
 #include <stddef.h>
 #include <sys/stat.h>
+
+#include <sands/thread.h>
 
 /*
  * Performs system call @number with its six @arguments on behalf of the
@@ -13,6 +16,12 @@
  * more for success, a negative error number for failure.
  */
 long calls_handle(long number, const long *arguments);
+
+/*
+ * Copies out the registers the program had at the call being handled, with
+ * the instruction pointer just after its "syscall" instruction. In syscall.c.
+ */
+void calls_trapped_registers(struct thread_registers *registers);
 
 /* the calls on files, in file_calls.c; each returns what the call returns */
 long call_open(const char *path, int flags);
@@ -26,10 +35,17 @@ long call_delete(const char *path);
 long call_make_directory(const char *path);
 long call_change_directory(const char *path);
 long call_current_directory(char *path, size_t size);
-long call_make_pipe(int *descriptors);
+long call_make_pipe(int *descriptors, int flags);
+long call_poll(struct pollfd *asked, long count, int timeout);
 long call_read_at(int descriptor, void *buffer, size_t count, size_t offset);
 long call_check_path(const char *path);
 long call_duplicate(int descriptor, int wanted);
 long call_duplicate_from(int descriptor, int lowest);
 long call_rename(const char *old_path, const char *new_path);
 long call_list_directory(int descriptor, char *buffer, size_t size);
+
+/* the calls on processes, in process_calls.c */
+long call_spawn_child(unsigned long child_stack);
+long call_execute(const char *path, const char *const *arguments,
+		  const char *const *variables);
+long call_wait(int *status_out, int options);

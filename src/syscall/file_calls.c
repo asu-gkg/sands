@@ -9,17 +9,20 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/random.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <sands/fs.h>
 #include <sands/memory.h>
 #include <sands/pipe.h>
 #include <sands/process.h>
+#include <sands/thread.h>
 
 #include "calls.h"
 
@@ -63,8 +66,10 @@ long call_open(const char *path, int flags)
 	if (flags & O_TRUNC)
 		fs_set_size(number, 0);	/* asked to start from an empty file */
 	descriptor = process_open(OPEN_FILE, number, (flags & O_APPEND) != 0);
-	if (descriptor >= 0)
+	if (descriptor >= 0) {
 		process_open_file(descriptor)->open_flags = flags;
+		process_mark_close_on_exec(descriptor, flags & O_CLOEXEC);
+	}
 	return descriptor;
 }
 
@@ -301,7 +306,7 @@ long call_rename(const char *old_path, const char *new_path)
 }
 
 /* pipe: makes a pipe and stores its two descriptors, reader first */
-long call_make_pipe(int *descriptors)
+long call_make_pipe(int *descriptors, int flags)
 {
 	int pipe = pipe_create();
 
@@ -309,6 +314,8 @@ long call_make_pipe(int *descriptors)
 		return pipe;
 	descriptors[0] = process_open(OPEN_PIPE_READER, pipe, false);
 	descriptors[1] = process_open(OPEN_PIPE_WRITER, pipe, false);
+	process_mark_close_on_exec(descriptors[0], flags & O_CLOEXEC);
+	process_mark_close_on_exec(descriptors[1], flags & O_CLOEXEC);
 	return 0;
 }
 
@@ -342,4 +349,47 @@ long call_check_path(const char *path)
 long call_duplicate_from(int descriptor, int lowest)
 {
 	return process_duplicate_from(descriptor, lowest);
+}
+
+/* what of the asked-for @events can happen on @descriptor right now */
+static short ready_events(int descriptor, short events)
+{
+	struct open_file *file = process_open_file(descriptor);
+
+	if (file == NULL)
+		return POLLNVAL;	/* "that is not an open file" */
+	if (file->kind == OPEN_PIPE_READER && !pipe_can_read(file->number))
+		return 0;
+	if (file->kind == OPEN_PIPE_WRITER && !pipe_can_write(file->number))
+		return 0;
+	/* files and the terminal can always be read and written */
+	return events & (POLLIN | POLLOUT);
+}
+
+/*
+ * poll: tells which of some open files can be read or written now. If none
+ * can, lets other threads run and looks again, for at most @timeout
+ * milliseconds (forever if that is negative).
+ */
+long call_poll(struct pollfd *asked, long count, int timeout)
+{
+	struct timespec start, now;
+	long ready, elapsed, i;
+
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	for (;;) {
+		ready = 0;
+		for (i = 0; i < count; i++) {
+			asked[i].revents = ready_events(asked[i].fd,
+							asked[i].events);
+			if (asked[i].revents != 0)
+				ready = ready + 1;
+		}
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		elapsed = (now.tv_sec - start.tv_sec) * 1000 +
+			  (now.tv_nsec - start.tv_nsec) / 1000000;
+		if (ready > 0 || (timeout >= 0 && elapsed >= timeout))
+			return ready;
+		thread_yield();
+	}
 }

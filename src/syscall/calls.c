@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <linux/futex.h>
 #include <poll.h>
+#include <sched.h>
 #include <asm/prctl.h>
 #include <stdio.h>
 #include <string.h>
@@ -83,17 +84,23 @@ static long handle_mmap(const long *arguments)
 	return (long)memory;
 }
 
-/*
- * poll: asks which of some open files can be read or written right now.
- * Files and the terminal always can, so we say yes to everything asked.
- */
-static long handle_poll(struct pollfd *asked, long count)
+/* clone: we can only make the kind of child that vfork makes */
+static long handle_clone(unsigned long flags, unsigned long child_stack)
 {
-	long i;
+	if ((flags & CLONE_VM) && (flags & CLONE_VFORK))
+		return call_spawn_child(child_stack);
+	return -ENOSYS;		/* a real copy of the process: not possible */
+}
 
-	for (i = 0; i < count; i++)
-		asked[i].revents = asked[i].events & (POLLIN | POLLOUT);
-	return count;
+/* close_range: closes every descriptor from @first to @last */
+static long handle_close_range(unsigned int first, unsigned int last)
+{
+	unsigned int descriptor;
+
+	for (descriptor = first; descriptor <= last &&
+	     descriptor < PROCESS_MOST_OPEN_FILES; descriptor++)
+		process_close(descriptor);
+	return 0;
 }
 
 /*
@@ -119,6 +126,8 @@ static long handle_fcntl(int descriptor, int request, long argument)
 		return call_duplicate_from(descriptor, argument);
 	if (process_open_file(descriptor) == NULL)
 		return -EBADF;
+	if (request == F_SETFD)
+		process_mark_close_on_exec(descriptor, argument & FD_CLOEXEC);
 	if (request == F_GETFL)
 		return process_open_file(descriptor)->open_flags;
 	return 0;
@@ -185,15 +194,38 @@ long calls_handle(long number, const long *arguments)
 	case SYS_faccessat2:
 		return call_check_path((const char *)arguments[1]);
 	case SYS_pipe:
+		return call_make_pipe((int *)arguments[0], 0);
 	case SYS_pipe2:
-		return call_make_pipe((int *)arguments[0]);
+		return call_make_pipe((int *)arguments[0], arguments[1]);
+	case SYS_close_range:
+		return handle_close_range(arguments[0], arguments[1]);
+
+	/* calls that start, replace and collect programs */
+	case SYS_vfork:
+		return call_spawn_child(0);
+	case SYS_clone:
+		return handle_clone(arguments[0], arguments[1]);
+	case SYS_clone3:
+		return -ENOSYS;	/* programs then fall back to clone */
+	case SYS_execve:
+		return call_execute((const char *)arguments[0],
+				    (const char *const *)arguments[1],
+				    (const char *const *)arguments[2]);
+	case SYS_wait4:
+		return call_wait((int *)arguments[1], arguments[2]);
+	case SYS_getpid:
+	case SYS_gettid:
+		return process_self();
+	case SYS_getppid:
+		return process_parent();
 	case SYS_dup:
 		return call_duplicate(arguments[0], -1);
 	case SYS_dup2:
 	case SYS_dup3:
 		return call_duplicate(arguments[0], arguments[1]);
 	case SYS_poll:
-		return handle_poll((struct pollfd *)arguments[0], arguments[1]);
+		return call_poll((struct pollfd *)arguments[0], arguments[1],
+				 arguments[2]);
 	case SYS_fcntl:
 		return handle_fcntl(arguments[0], arguments[1], arguments[2]);
 	case SYS_rename:
@@ -239,15 +271,12 @@ long calls_handle(long number, const long *arguments)
 	case SYS_arch_prctl:
 		return handle_arch_prctl(arguments[0], arguments[1]);
 	case SYS_set_tid_address:
-	case SYS_getpid:
-	case SYS_gettid:
-		return 1;	/* the only process, and its only thread */
+		return process_self();
 	/* in the box every program runs as the one user, number 0 */
 	case SYS_getuid:
 	case SYS_geteuid:
 	case SYS_getgid:
 	case SYS_getegid:
-	case SYS_getppid:
 	case SYS_setuid:
 	case SYS_setgid:
 		return 0;
