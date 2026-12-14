@@ -3,32 +3,22 @@
  *
  * Everything the guest is lives in the block. The start of it belongs to
  * the threads (their registers and stacks); the rest is the guest's data.
- * Copying the block therefore captures the guest completely.
+ * A snapshot of the block therefore captures the guest completely.
  */
-
-#include <stdlib.h>
-#include <string.h>
 
 #include <sands/box.h>
 #include <sands/memory.h>
+#include <sands/snap.h>
 #include <sands/thread.h>
 
 #define DATA_SIZE	(128 * 1024)
 
-/* a snapshot is a copy of the whole block */
-struct snap {
-	size_t	size;
-	char	memory_copy[];
-};
-
 static char *box_memory;
-static size_t box_memory_size;
 
 /* box_init - creates an empty box; add threads to it with thread_spawn() */
 void box_init(void)
 {
 	box_memory = memory_create(thread_area_size() + DATA_SIZE);
-	box_memory_size = memory_page_count() * MEMORY_PAGE_SIZE;
 	thread_area_init(box_memory);
 }
 
@@ -47,15 +37,11 @@ void box_run(void)
 /* box_commit - saves the paused guest: every thread and all the data */
 struct snap *box_commit(void)
 {
-	struct snap *snap = malloc(sizeof(*snap) + box_memory_size);
-
-	snap->size = box_memory_size;
-	memcpy(snap->memory_copy, box_memory, box_memory_size);
-	return snap;
+	return snap_take();
 }
 
 /* box_checkout - puts the guest back to where it was at @snap */
-void box_checkout(const struct snap *snap)
+void box_checkout(struct snap *snap)
 {
-	memcpy(box_memory, snap->memory_copy, snap->size);
+	snap_restore(snap);
 }

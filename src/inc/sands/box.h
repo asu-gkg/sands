@@ -10,4 +10,4 @@ void box_init(void);
 void *box_mem(void);
 void box_run(void);
 struct snap *box_commit(void);
-void box_checkout(const struct snap *snap);
+void box_checkout(struct snap *snap);
