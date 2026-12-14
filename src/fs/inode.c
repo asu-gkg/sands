@@ -41,33 +41,56 @@ int inode_alloc(int kind)
 }
 
 /*
- * Returns the place where @inode keeps the number of its @index-th block of
- * content: among the direct blocks, or in the block of further numbers.
- * With @create, that block of further numbers is made if it is missing.
- * Returns NULL if there is no such place.
+ * @place holds the number of a block that is itself full of block numbers.
+ * Returns those numbers. With @create, the block is made if it is missing.
+ * Returns NULL if there is no such block.
  */
-static int *block_number_place(struct inode *inode, size_t index, bool create)
+static int *numbers_at(int *place, bool create)
 {
-	int *further_numbers;
 	int new_block;
 
-	if (index < DIRECT_BLOCK_COUNT)
-		return &inode->direct_blocks[index];
-
-	index = index - DIRECT_BLOCK_COUNT;
-	if (index >= NUMBERS_PER_BLOCK)
-		return NULL;	/* a file cannot be that large */
-
-	if (inode->more_blocks == 0) {
+	if (*place == 0) {
 		if (!create)
 			return NULL;
 		new_block = block_alloc();
 		if (new_block < 0)
 			return NULL;
-		inode->more_blocks = new_block;
+		*place = new_block;
 	}
-	further_numbers = block_address(inode->more_blocks);
-	return &further_numbers[index];
+	return block_address(*place);
+}
+
+/*
+ * Returns the place where @inode keeps the number of its @index-th block of
+ * content. The first few are listed in the inode itself; the next ones in
+ * one block of numbers; the rest in blocks of numbers that are themselves
+ * listed in a block of numbers. Returns NULL if there is no such place.
+ */
+static int *block_number_place(struct inode *inode, size_t index, bool create)
+{
+	int *numbers;
+
+	if (index < DIRECT_BLOCK_COUNT)
+		return &inode->direct_blocks[index];
+
+	index = index - DIRECT_BLOCK_COUNT;
+	if (index < NUMBERS_PER_BLOCK) {
+		numbers = numbers_at(&inode->more_blocks, create);
+		if (numbers == NULL)
+			return NULL;
+		return &numbers[index];
+	}
+
+	index = index - NUMBERS_PER_BLOCK;
+	if (index >= NUMBERS_PER_BLOCK * NUMBERS_PER_BLOCK)
+		return NULL;	/* a file cannot be that large */
+	numbers = numbers_at(&inode->many_more_blocks, create);
+	if (numbers == NULL)
+		return NULL;
+	numbers = numbers_at(&numbers[index / NUMBERS_PER_BLOCK], create);
+	if (numbers == NULL)
+		return NULL;
+	return &numbers[index % NUMBERS_PER_BLOCK];
 }
 
 /* one step of reading or writing: the part that falls into a single block */
@@ -160,6 +183,19 @@ static void free_block_at(int *place)
 	*place = 0;
 }
 
+/* gives back the blocks of numbers used for the far end of a large file */
+static void free_number_blocks(struct inode *inode)
+{
+	int *numbers = numbers_at(&inode->many_more_blocks, false);
+	size_t i;
+
+	if (numbers == NULL)
+		return;
+	for (i = 0; i < NUMBERS_PER_BLOCK; i++)
+		free_block_at(&numbers[i]);
+	free_block_at(&inode->many_more_blocks);
+}
+
 /* inode_set_size - makes it hold exactly @size bytes */
 void inode_set_size(int number, size_t size)
 {
@@ -184,9 +220,11 @@ void inode_set_size(int number, size_t size)
 
 	for (index = blocks_kept; index < blocks_had; index++)
 		free_block_at(block_number_place(inode, index, false));
-	/* the block of further numbers is not needed for the direct blocks */
+	/* the blocks of numbers go once the blocks they list are gone */
 	if (blocks_kept <= DIRECT_BLOCK_COUNT)
 		free_block_at(&inode->more_blocks);
+	if (blocks_kept <= DIRECT_BLOCK_COUNT + NUMBERS_PER_BLOCK)
+		free_number_blocks(inode);
 	inode->size = size;
 }
 

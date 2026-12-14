@@ -14,7 +14,7 @@
 #include <sands/blocks.h>
 #include <sands/fs.h>
 
-#define INODE_COUNT		1024
+#define INODE_COUNT		8192
 #define DIRECT_BLOCK_COUNT	12
 #define NUMBERS_PER_BLOCK	(BLOCK_SIZE / sizeof(int))
 
@@ -26,6 +26,11 @@ struct inode {
 	int	direct_blocks[DIRECT_BLOCK_COUNT];
 	/* a block holding the numbers of the blocks after those, or 0 */
 	int	more_blocks;
+	/*
+	 * For the blocks after those: a block holding the numbers of further
+	 * blocks of numbers, or 0. This lets a file reach about 4 GB.
+	 */
+	int	many_more_blocks;
 };
 
 /* how many bytes the table needs, and where it is (all zeroes at first) */
