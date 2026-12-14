@@ -15,3 +15,15 @@
  * @box_path must exist. Returns 0, or a negative error number.
  */
 int import_from_host(const char *host_path, const char *box_path);
+
+/*
+ * Copies the file or directory tree at @path to the same path in the box,
+ * making the directories on the way to it first.
+ */
+int import_at_same_path(const char *path);
+/*
+ * Copies one of the machine's programs into the box, together with the
+ * dynamic loader and the libraries it needs, all at their usual paths.
+ * Which libraries those are is found out by asking the machine's "ldd".
+ */
+int import_program(const char *path);
