@@ -36,6 +36,15 @@ bool pipe_can_read(int pipe);
 bool pipe_can_write(int pipe);
 
 /*
+ * The same two without sleeping, also for code outside the box's threads:
+ * they do what can be done at once. Both return how many bytes they moved;
+ * -EAGAIN if that would be none because the pipe is empty, or full; and 0
+ * or -EPIPE as the two below.
+ */
+long pipe_take(int pipe, void *buffer, size_t count);
+long pipe_put(int pipe, const void *buffer, size_t count);
+
+/*
  * Takes up to @count bytes out of the pipe, sleeping while it is empty.
  * Returns how many, or 0 once it is empty and has no writer left.
  */

@@ -159,24 +159,53 @@ static void add_byte(struct pipe *pipe, char byte)
 	pipe->length = pipe->length + 1;
 }
 
-/* pipe_read - takes up to @count bytes out, sleeping while it is empty */
-long pipe_read(int pipe_number, void *buffer, size_t count)
+/* pipe_take - takes up to @count bytes out, without sleeping */
+long pipe_take(int pipe_number, void *buffer, size_t count)
 {
 	struct pipe *pipe = &pipes[pipe_number];
 	char *destination = buffer;
 	size_t done = 0;
 
-	while (pipe->length == 0) {
-		if (pipe->writer_count == 0)
-			return 0;	/* empty, and nothing more will come */
-		pipe->sleeping_reader = thread_self();
-		thread_sleep();
-	}
+	if (pipe->length == 0 && pipe->writer_count > 0)
+		return -EAGAIN;		/* "try again": nothing there yet */
 	while (done < count && pipe->length > 0) {
 		destination[done] = take_byte(pipe);
 		done = done + 1;
 	}
 	wake_sleepers(pipe);	/* a writer may have waited for this room */
+	return done;
+}
+
+/* pipe_read - takes up to @count bytes out, sleeping while it is empty */
+long pipe_read(int pipe_number, void *buffer, size_t count)
+{
+	struct pipe *pipe = &pipes[pipe_number];
+	long done = pipe_take(pipe_number, buffer, count);
+
+	while (done == -EAGAIN) {
+		pipe->sleeping_reader = thread_self();
+		thread_sleep();
+		done = pipe_take(pipe_number, buffer, count);
+	}
+	return done;
+}
+
+/* pipe_put - puts in as many of @count bytes as fit now, without sleeping */
+long pipe_put(int pipe_number, const void *buffer, size_t count)
+{
+	struct pipe *pipe = &pipes[pipe_number];
+	const char *source = buffer;
+	size_t done = 0;
+
+	if (pipe->reader_count == 0)
+		return -EPIPE;		/* "nobody will ever read this" */
+	if (pipe->length == PIPE_CAPACITY)
+		return -EAGAIN;		/* "try again": no room yet */
+	while (done < count && pipe->length < PIPE_CAPACITY) {
+		add_byte(pipe, source[done]);
+		done = done + 1;
+	}
+	wake_sleepers(pipe);	/* a reader may have waited for these bytes */
 	return done;
 }
 
