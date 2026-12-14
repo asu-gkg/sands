@@ -45,6 +45,15 @@ static long pass_terminal_call(long number, const long *arguments)
 	return pass_to_linux(number, arguments);
 }
 
+/* clock_nanosleep: @time is a time to wake at, or a duration to sleep */
+static long handle_clock_nanosleep(int clock, int flags,
+				   const struct timespec *time)
+{
+	if (flags & TIMER_ABSTIME)
+		return call_sleep_until(clock, time);
+	return call_sleep_for(clock, time);
+}
+
 /* newfstatat: with an empty path it means the open file, else the path */
 static long handle_newfstatat(int descriptor, const char *path,
 			      struct stat *description)
@@ -233,6 +242,12 @@ long calls_handle(long number, const long *arguments)
 		return process_self();
 	case SYS_getppid:
 		return process_parent();
+	case SYS_nanosleep:
+		return call_sleep_for(CLOCK_MONOTONIC,
+				      (const struct timespec *)arguments[0]);
+	case SYS_clock_nanosleep:
+		return handle_clock_nanosleep(arguments[0], arguments[1],
+				(const struct timespec *)arguments[2]);
 	case SYS_dup:
 		return call_duplicate(arguments[0], -1);
 	case SYS_dup2:
