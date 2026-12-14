@@ -39,18 +39,27 @@ void store_init(void)
 	state = shared_alloc(sizeof(*state));
 }
 
-/* returns a number that is the same for equal contents (the FNV-1a hash) */
+/*
+ * Returns a number that is the same for equal contents. The page is taken
+ * eight bytes at a time; each such word is mixed into the number so far
+ * by a rotation and a multiplication, and a last step spreads the result
+ * over all 64 bits. This is not a hash to guard against forgery.
+ */
 static uint64_t hash_content(const void *content)
 {
-	const unsigned char *bytes = content;
 	uint64_t hash = 14695981039346656037ULL;
-	size_t i;
+	uint64_t word;
+	size_t offset;
 
-	for (i = 0; i < MEMORY_PAGE_SIZE; i++) {
-		hash = hash ^ bytes[i];
+	for (offset = 0; offset < MEMORY_PAGE_SIZE; offset += sizeof(word)) {
+		memcpy(&word, (const char *)content + offset, sizeof(word));
+		hash = hash ^ word;
+		hash = (hash << 29) | (hash >> 35);
 		hash = hash * 1099511628211ULL;
 	}
-	return hash;
+	hash = hash ^ (hash >> 32);
+	hash = hash * 0x9E3779B97F4A7C15ULL;
+	return hash ^ (hash >> 29);
 }
 
 /* returns the stored page whose bytes equal @content, or NULL */
