@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include <sands/process.h>
 #include <sands/thread.h>
 
 /*
@@ -43,6 +44,14 @@ long call_read_at(int descriptor, void *buffer, size_t count, size_t offset);
 long call_sleep_until(int clock, const struct timespec *wake_time);
 long call_sleep_for(int clock, const struct timespec *duration);
 long call_kill(int process, int signal);
+
+/* pipe_calls.c: what a descriptor for a pipe does */
+bool call_reads_pipe(const struct open_file *file);
+bool call_writes_pipe(const struct open_file *file);
+long call_read_pipe(struct open_file *file, void *buffer, size_t count);
+long call_write_pipe(struct open_file *file, const void *buffer,
+		     size_t count);
+
 long call_check_path(const char *path);
 long call_set_mode(const char *path, unsigned int mode);
 long call_duplicate(int descriptor, int wanted);

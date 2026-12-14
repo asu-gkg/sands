@@ -89,8 +89,8 @@ long call_read(int descriptor, void *buffer, size_t count)
 		return -EBADF;
 	if (file->kind == OPEN_TERMINAL)
 		return read(file->number, buffer, count);
-	if (file->kind == OPEN_PIPE_READER)
-		return pipe_read(file->number, buffer, count);
+	if (call_reads_pipe(file))
+		return call_read_pipe(file, buffer, count);
 	if (file->kind == OPEN_RANDOM)
 		return getrandom(buffer, count, 0);
 	if (file->kind == OPEN_NOTHING)
@@ -117,8 +117,8 @@ long call_write(int descriptor, const void *buffer, size_t count)
 		fflush(NULL);
 		return write(file->number, buffer, count);
 	}
-	if (file->kind == OPEN_PIPE_WRITER)
-		return pipe_write(file->number, buffer, count);
+	if (call_writes_pipe(file))
+		return call_write_pipe(file, buffer, count);
 	if (file->kind == OPEN_RANDOM || file->kind == OPEN_NOTHING)
 		return count;
 	if (file->kind == OPEN_PIPE_READER)
@@ -194,8 +194,7 @@ long call_describe_open(int descriptor, struct stat *description)
 		/* all a program needs to know is which kind of thing it is */
 		memset(description, 0, sizeof(*description));
 		description->st_mode = S_IFCHR | 0666;
-		if (file->kind == OPEN_PIPE_READER ||
-		    file->kind == OPEN_PIPE_WRITER)
+		if (call_reads_pipe(file) || call_writes_pipe(file))
 			description->st_mode = S_IFIFO | 0600;
 		return 0;
 	}
@@ -372,15 +371,16 @@ long call_duplicate_from(int descriptor, int lowest)
 static short ready_events(int descriptor, short events)
 {
 	struct open_file *file = process_open_file(descriptor);
+	/* files and the terminal can always be read and written */
+	short ready = events & (POLLIN | POLLOUT);
 
 	if (file == NULL)
 		return POLLNVAL;	/* "that is not an open file" */
-	if (file->kind == OPEN_PIPE_READER && !pipe_can_read(file->number))
-		return 0;
-	if (file->kind == OPEN_PIPE_WRITER && !pipe_can_write(file->number))
-		return 0;
-	/* files and the terminal can always be read and written */
-	return events & (POLLIN | POLLOUT);
+	if (call_reads_pipe(file) && !pipe_can_read(file->number))
+		ready = ready & ~POLLIN;
+	if (call_writes_pipe(file) && !pipe_can_write(file->number))
+		ready = ready & ~POLLOUT;
+	return ready;
 }
 
 /*

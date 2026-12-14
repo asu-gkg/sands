@@ -172,9 +172,9 @@ static int close_for(struct process *process, int descriptor)
 		return 0;
 
 	/* that was its last descriptor: a pipe must know its end is gone */
-	if (file->kind == OPEN_PIPE_READER)
+	if (file->kind == OPEN_PIPE_READER || file->kind == OPEN_PIPE_BOTH)
 		pipe_drop_reader(file->number);
-	if (file->kind == OPEN_PIPE_WRITER)
+	if (file->kind == OPEN_PIPE_WRITER || file->kind == OPEN_PIPE_BOTH)
 		pipe_drop_writer(file->number);
 	return 0;
 }
