@@ -21,8 +21,18 @@
 #include <sands/thread.h>
 
 #include "calls.h"
+#include "fs_register.h"
 
-/* runs when Linux has stopped a system call made from inside the box */
+/* the FS register value our own code needs; read once, at the start */
+static unsigned long host_fs_base;
+
+/*
+ * Runs when Linux has stopped a system call made from inside the box.
+ *
+ * It starts with the program's FS value still in place, so it must not use
+ * anything of the C library until it has put our own value back.
+ */
+__attribute__((no_stack_protector))
 static void on_trapped_call(int signal_number, siginfo_t *info, void *context)
 {
 	/* the program's registers as they were at its "syscall" instruction */
@@ -33,11 +43,17 @@ static void on_trapped_call(int signal_number, siginfo_t *info, void *context)
 		registers[REG_RDI], registers[REG_RSI], registers[REG_RDX],
 		registers[REG_R10], registers[REG_R8], registers[REG_R9],
 	};
+	unsigned long program_fs_base;
 
 	(void)signal_number;
+	write_fs_register(host_fs_base);
 
 	/* the program finds the result in the RAX register when it resumes */
 	registers[REG_RAX] = calls_handle(info->si_syscall, arguments);
+
+	program_fs_base = thread_fs_base();
+	if (program_fs_base != 0)
+		write_fs_register(program_fs_base);
 }
 
 /* tells Linux to trap system calls whose instruction is in the box's region */
@@ -72,6 +88,7 @@ void syscall_init(void)
 		.sa_flags = SA_SIGINFO | SA_NODEFER,
 	};
 
+	host_fs_base = read_fs_register();
 	if (sigaction(SIGSYS, &action, NULL) != 0)
 		abort();
 	install_filter();
