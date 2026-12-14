@@ -113,6 +113,14 @@ long calls_handle(long number, const long *arguments)
 		return call_make_directory((const char *)arguments[1]);
 	case SYS_chdir:
 		return call_change_directory((const char *)arguments[0]);
+	case SYS_pipe:
+	case SYS_pipe2:
+		return call_make_pipe((int *)arguments[0]);
+	case SYS_dup:
+		return call_duplicate(arguments[0], -1);
+	case SYS_dup2:
+	case SYS_dup3:
+		return call_duplicate(arguments[0], arguments[1]);
 	case SYS_rename:
 		return call_rename((const char *)arguments[0],
 				   (const char *)arguments[1]);

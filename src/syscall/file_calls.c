@@ -258,3 +258,21 @@ long call_rename(const char *old_path, const char *new_path)
 {
 	return fs_rename(process_current_directory(), old_path, new_path);
 }
+
+/* pipe: makes a pipe and stores its two descriptors, reader first */
+long call_make_pipe(int *descriptors)
+{
+	int pipe = pipe_create();
+
+	if (pipe < 0)
+		return pipe;
+	descriptors[0] = process_open(OPEN_PIPE_READER, pipe, false);
+	descriptors[1] = process_open(OPEN_PIPE_WRITER, pipe, false);
+	return 0;
+}
+
+/* dup and dup2: a second descriptor for the same open file */
+long call_duplicate(int descriptor, int wanted)
+{
+	return process_duplicate(descriptor, wanted);
+}

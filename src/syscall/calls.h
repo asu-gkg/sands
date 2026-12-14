@@ -26,5 +26,7 @@ long call_delete(const char *path);
 long call_make_directory(const char *path);
 long call_change_directory(const char *path);
 long call_current_directory(char *path, size_t size);
+long call_make_pipe(int *descriptors);
+long call_duplicate(int descriptor, int wanted);
 long call_rename(const char *old_path, const char *new_path);
 long call_list_directory(int descriptor, char *buffer, size_t size);
