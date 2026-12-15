@@ -6,16 +6,19 @@
  * model's answer arrives the box is checked out to that snapshot, does the
  * agent's next step, and is committed again. Then another agent has it.
  *
- * Every agent replays the same recorded run of the DeltaBox paper, with
- * the waits for the model that were recorded. All start from one snapshot
- * of the prepared worker.
+ * Every agent replays a recorded run of the DeltaBox paper, with the
+ * waits for the model that were recorded. There can be several tasks, each
+ * with its own repository and run; the agents take them in turn. Agents
+ * of the same task start from one snapshot of the worker prepared for it.
  *
  * Usage, from the top directory of the project:
  *	SANDS_PYTHON=/path/to/bin/python3 build/serve_agents \
- *		WORKER_DIRECTORY REPOSITORY SCHEDULE AGENT_COUNT SERVER_COUNT
+ *		WORKER_DIRECTORY AGENT_COUNT SERVER_COUNT TASK_DIRECTORY...
  *
- * SERVER_COUNT processes serve the agents together. An agent is not tied
- * to one of them: each of its steps is done by whichever process is free.
+ * A TASK_DIRECTORY holds the task's source tree, as "repo", and its run,
+ * as "schedule.txt". SERVER_COUNT processes serve the agents together. An
+ * agent is not tied to one of them: each of its steps is done by whichever
+ * process is free.
  */
 
 #include <pthread.h>
@@ -345,47 +348,101 @@ static void serve_with(int server_count)
 		box_wait(copy_ids[number]);
 }
 
-int main(int argument_count, char **arguments)
+#define MOST_TASKS	16
+#define PATH_SIZE	512
+
+static struct task tasks[MOST_TASKS];
+static int task_count;
+
+/*
+ * Makes @task from @directory, which holds the task's source tree as
+ * "repo" and its recorded run as "schedule.txt": reads the run, and has
+ * a worker read the sources. The box must hold what worker_import() put
+ * there and nothing else. Returns false if that fails.
+ */
+static bool prepare_task(struct task *task, const char *python,
+			 const char *directory)
 {
-	const char *python = getenv("SANDS_PYTHON");
-	static struct task task;
-	double start_ms;
+	char path[PATH_SIZE];
 	FILE *schedule;
+
+	snprintf(path, PATH_SIZE, "%s/schedule.txt", directory);
+	schedule = fopen(path, "r");
+	if (schedule == NULL)
+		return false;
+	load_schedule(task, schedule);
+	fclose(schedule);
+
+	snprintf(path, PATH_SIZE, "%s/repo", directory);
+	if (!worker_start(python, path))
+		return false;
+	task->prepared = box_commit();
+	return true;
+}
+
+/* prepares one task from each of the @count @directories */
+static bool prepare_tasks(const char *python, const char *worker_directory,
+			  char **directories, int count)
+{
+	struct snap *imported;
+
+	if (!worker_import(python, worker_directory))
+		return false;
+	/* every task starts from this: the programs, and no repository */
+	imported = box_commit();
+	for (task_count = 0; task_count < count; task_count++) {
+		box_checkout(imported);
+		if (!prepare_task(&tasks[task_count], python,
+				  directories[task_count])) {
+			printf("no task in %s\n", directories[task_count]);
+			return false;
+		}
+	}
+	return true;
+}
+
+/* makes the agents; they take the tasks in turn */
+static void make_agents(void)
+{
 	int number;
 
-	if (python == NULL || argument_count != 6 ||
-	    atoi(arguments[5]) < 1 || atoi(arguments[5]) > MOST_SERVERS) {
-		puts("usage: SANDS_PYTHON=... serve_agents WORKER_DIRECTORY "
-		     "REPOSITORY SCHEDULE AGENT_COUNT SERVER_COUNT");
-		return 1;
-	}
-	schedule = fopen(arguments[3], "r");
-	if (schedule == NULL) {
-		printf("cannot open %s\n", arguments[3]);
-		return 1;
-	}
-	load_schedule(&task, schedule);
-
-	box_init();
-	if (!worker_import(python, arguments[1]) ||
-	    !worker_start(python, arguments[2])) {
-		puts("could not start the worker on the repository");
-		return 1;
-	}
-	/* every agent starts as this one snapshot of the prepared worker */
-	task.prepared = box_commit();
-	agent_count = atoi(arguments[4]);
 	agents = share(agent_count * sizeof(struct agent));
 	totals = share(sizeof(struct totals));
 	delays = share(agent_count * MOST_STEPS * sizeof(double));
 	init_totals();
 	for (number = 0; number < agent_count; number++) {
-		agents[number].task = &task;
-		agents[number].state = task.prepared;
+		agents[number].task = &tasks[number % task_count];
+		agents[number].state = agents[number].task->prepared;
 		look_ahead(&agents[number]);
 	}
+}
+
+int main(int argument_count, char **arguments)
+{
+	const char *python = getenv("SANDS_PYTHON");
+	double start_ms;
+	int server_count;
+
+	if (python == NULL || argument_count < 5 ||
+	    argument_count > 4 + MOST_TASKS) {
+		puts("usage: SANDS_PYTHON=... serve_agents WORKER_DIRECTORY "
+		     "AGENT_COUNT SERVER_COUNT TASK_DIRECTORY...");
+		return 1;
+	}
+	agent_count = atoi(arguments[2]);
+	server_count = atoi(arguments[3]);
+	if (agent_count < 1 || server_count < 1 ||
+	    server_count > MOST_SERVERS) {
+		puts("there must be an agent, and 1 to 128 servers");
+		return 1;
+	}
+	box_init();
+	if (!prepare_tasks(python, arguments[1], arguments + 4,
+			   argument_count - 4))
+		return 1;
+	make_agents();
 	start_ms = now_ms();
-	serve_with(atoi(arguments[5]));
+	serve_with(server_count);
 	report(now_ms() - start_ms);
 	printf("all agents together: %zu MB of pages in snapshots, "
 	       "%zu MB with all that is kept about them\n",
