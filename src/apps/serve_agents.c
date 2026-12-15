@@ -401,9 +401,16 @@ static bool prepare_tasks(const char *python, const char *worker_directory,
 	return true;
 }
 
-/* makes the agents; they take the tasks in turn */
+/* the agents do not all begin at once, but spread over this long */
+#define START_SPREAD_MS	5000.0
+
+/*
+ * Makes the agents; they take the tasks in turn. Each begins at a random
+ * moment of the first seconds, as users would not all arrive together.
+ */
 static void make_agents(void)
 {
+	double start_delay_ms;
 	int number;
 
 	agents = share(agent_count * sizeof(struct agent));
@@ -414,6 +421,8 @@ static void make_agents(void)
 		agents[number].task = &tasks[number % task_count];
 		agents[number].state = agents[number].task->prepared;
 		look_ahead(&agents[number]);
+		start_delay_ms = START_SPREAD_MS * rand() / RAND_MAX;
+		agents[number].ready_at_ms += start_delay_ms;
 	}
 }
 
