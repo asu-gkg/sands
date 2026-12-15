@@ -8,9 +8,15 @@
 
 #include "index.h"
 
-/* a page number is taken 9 bits at a time: enough levels for 512 GB */
-#define SLOT_COUNT	512
-#define LEVEL_COUNT	3
+/*
+ * A page number is taken 6 bits at a time, on 4 levels: enough for 64 GB.
+ * Small nodes matter: a snapshot copies every node on the way to a page
+ * it changed, and the changed pages are scattered. With nodes of 512
+ * slots the indexes took more memory than the pages they pointed to.
+ */
+#define SLOT_BITS	6
+#define LEVEL_COUNT	4
+#define SLOT_COUNT	(1 << SLOT_BITS)
 #define LEAF_LEVEL	0
 #define ROOT_LEVEL	(LEVEL_COUNT - 1)
 
@@ -24,7 +30,7 @@ struct index_node {
 /* which slot of a node at @level the way to page @page_number takes */
 static size_t slot_of(size_t page_number, int level)
 {
-	return (page_number >> (9 * level)) % SLOT_COUNT;
+	return (page_number >> (SLOT_BITS * level)) % SLOT_COUNT;
 }
 
 struct stored_page *index_get(const struct index_node *root,
@@ -124,7 +130,7 @@ void index_set(struct index_node **root, size_t page_number,
 /* how many pages lie below one slot of a node at @level */
 static size_t pages_per_slot(int level)
 {
-	return (size_t)1 << (9 * level);
+	return (size_t)1 << (SLOT_BITS * level);
 }
 
 /* the same as index_list_differences(), for two nodes at @level */
