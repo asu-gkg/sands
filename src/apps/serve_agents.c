@@ -130,6 +130,8 @@ static struct totals *totals;
 static double *delays;		/* for each step done: its wait for a box */
 static int agent_count;
 static char answer[WORKER_ANSWER_SIZE];
+/* the task of the agent this process served last: what its box holds */
+static const struct task *task_in_box;
 
 /* returns @size zeroed bytes that copies of this process will share */
 static void *share(size_t size)
@@ -192,6 +194,7 @@ static void serve(struct agent *agent)
 {
 	const struct step *step = &agent->task->steps[agent->next_step];
 
+	task_in_box = agent->task;
 	box_checkout(agent->state);
 	if (!worker_order(step->order, answer))
 		printf("an action failed: %.200s\n", answer);
@@ -201,23 +204,47 @@ static void serve(struct agent *agent)
 	look_ahead(agent);
 }
 
+/* about what it costs to switch the box to an agent of another task */
+#define TASK_SWITCH_MS	50.0
+/* an agent of another task is not passed over when it has waited this long */
+#define PATIENCE_MS	500.0
+
+/* whether @agent may be served and its answer arrives before @other's */
+static bool is_before(const struct agent *agent, const struct agent *other)
+{
+	if (is_finished(agent) || agent->is_being_served)
+		return false;
+	return other == NULL || agent->ready_at_ms < other->ready_at_ms;
+}
+
 /*
- * The agent whose answer arrives first, among those that are unfinished
- * and that no process is serving; NULL if there is none.
+ * The agent to serve next, among those that are unfinished and that no
+ * process is serving; NULL if there is none.
+ *
+ * Switching to an agent of the task whose memory the box already holds
+ * changes few pages; switching to another task changes many. So an agent
+ * of the same task goes first if its answer is there, or will be sooner
+ * than a switch of task would take. That holds unless the agent whose
+ * answer arrived first of all has waited too long.
  */
 static struct agent *next_agent(void)
 {
 	struct agent *first = NULL;
+	struct agent *first_of_task = NULL;
+	double now = now_ms();
 	int number;
 
 	for (number = 0; number < agent_count; number++) {
-		if (is_finished(&agents[number]) ||
-		    agents[number].is_being_served)
-			continue;
-		if (first == NULL ||
-		    agents[number].ready_at_ms < first->ready_at_ms)
+		if (is_before(&agents[number], first))
 			first = &agents[number];
+		if (agents[number].task == task_in_box &&
+		    is_before(&agents[number], first_of_task))
+			first_of_task = &agents[number];
 	}
+	if (first_of_task != NULL &&
+	    first_of_task->ready_at_ms <= now + TASK_SWITCH_MS &&
+	    now - first->ready_at_ms < PATIENCE_MS)
+		return first_of_task;
 	return first;
 }
 
