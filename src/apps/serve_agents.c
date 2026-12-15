@@ -42,25 +42,32 @@ struct step {
 	char	*order;		/* what the worker is to do */
 };
 
-static struct step steps[MOST_STEPS];
-static int step_count;
+/* a task: a repository, and the recorded run of an agent working on it */
+struct task {
+	struct step	steps[MOST_STEPS];
+	int		step_count;
+	struct snap	*prepared;	/* the worker, ready for step 0 */
+};
 
-/* the step that made the checkpoint called @id */
-static int step_with_id(const char *id)
+/* the step of @task that made the checkpoint called @id */
+static int step_with_id(const struct task *task, const char *id)
 {
 	int number;
 
-	for (number = 0; number < step_count; number++) {
-		if (!steps[number].is_restore &&
-		    strcmp(steps[number].id, id) == 0)
+	for (number = 0; number < task->step_count; number++) {
+		if (!task->steps[number].is_restore &&
+		    strcmp(task->steps[number].id, id) == 0)
 			return number;
 	}
 	printf("the schedule restores %s, which was never made\n", id);
 	exit(1);
 }
 
-/* reads the schedule: see tools/deltabox/make_schedule.py for its lines */
-static void load_schedule(FILE *schedule)
+/*
+ * Reads the steps of @task from @schedule: see
+ * tools/deltabox/make_schedule.py for its lines.
+ */
+static void load_schedule(struct task *task, FILE *schedule)
 {
 	static char line[LINE_SIZE];
 	struct step *step;
@@ -73,7 +80,7 @@ static void load_schedule(FILE *schedule)
 			wait_ms = atof(line + 2);
 			continue;
 		}
-		step = &steps[step_count];
+		step = &task->steps[task->step_count];
 		step->is_restore = line[0] == 'R';
 		rest = strchr(line + 2, ' ');
 		if (rest != NULL) {
@@ -82,10 +89,10 @@ static void load_schedule(FILE *schedule)
 		}
 		strncpy(step->id, line + 2, ID_SIZE - 1);
 		if (step->is_restore)
-			step->target = step_with_id(step->id);
+			step->target = step_with_id(task, step->id);
 		step->wait_ms = wait_ms;
 		wait_ms = 0;
-		step_count = step_count + 1;
+		task->step_count = task->step_count + 1;
 	}
 }
 
@@ -94,6 +101,7 @@ static void load_schedule(FILE *schedule)
  * the box holds some other agent's memory, or none.
  */
 struct agent {
+	const struct task *task;	/* what it works on */
 	struct snap	*state;		/* its memory, as of its last step */
 	struct snap	*checkpoints[MOST_STEPS];	/* after each step */
 	int		next_step;	/* the step it does next */
@@ -152,6 +160,12 @@ static double spread(void)
 	return 0.5 + (double)rand() / RAND_MAX;
 }
 
+/* whether @agent has done every step of its task's run */
+static bool is_finished(const struct agent *agent)
+{
+	return agent->next_step == agent->task->step_count;
+}
+
 /*
  * Moves @agent past the restores that come next in the run. Going back
  * to an earlier step needs no box: the agent's state simply becomes the
@@ -159,21 +173,21 @@ static double spread(void)
  */
 static void look_ahead(struct agent *agent)
 {
-	const struct step *step = &steps[agent->next_step];
+	const struct step *step = &agent->task->steps[agent->next_step];
 
-	while (agent->next_step < step_count && step->is_restore) {
+	while (!is_finished(agent) && step->is_restore) {
 		agent->state = agent->checkpoints[step->target];
 		agent->next_step = agent->next_step + 1;
-		step = &steps[agent->next_step];
+		step = &agent->task->steps[agent->next_step];
 	}
-	if (agent->next_step < step_count)
+	if (!is_finished(agent))
 		agent->ready_at_ms = now_ms() + step->wait_ms * spread();
 }
 
 /* gives @agent the box for one step: its memory comes in, and goes out */
 static void serve(struct agent *agent)
 {
-	const struct step *step = &steps[agent->next_step];
+	const struct step *step = &agent->task->steps[agent->next_step];
 
 	box_checkout(agent->state);
 	if (!worker_order(step->order, answer))
@@ -194,7 +208,7 @@ static struct agent *next_agent(void)
 	int number;
 
 	for (number = 0; number < agent_count; number++) {
-		if (agents[number].next_step == step_count ||
+		if (is_finished(&agents[number]) ||
 		    agents[number].is_being_served)
 			continue;
 		if (first == NULL ||
@@ -250,7 +264,7 @@ static void return_agent(struct agent *agent, double delay_ms, double busy_ms)
 	delays[totals->served] = delay_ms;
 	totals->served = totals->served + 1;
 	totals->busy_ms = totals->busy_ms + busy_ms;
-	if (agent->next_step == step_count)
+	if (is_finished(agent))
 		totals->unfinished = totals->unfinished - 1;
 	agent->is_being_served = false;
 	pthread_mutex_unlock(&totals->lock);
@@ -334,7 +348,7 @@ static void serve_with(int server_count)
 int main(int argument_count, char **arguments)
 {
 	const char *python = getenv("SANDS_PYTHON");
-	struct snap *prepared;
+	static struct task task;
 	double start_ms;
 	FILE *schedule;
 	int number;
@@ -350,7 +364,7 @@ int main(int argument_count, char **arguments)
 		printf("cannot open %s\n", arguments[3]);
 		return 1;
 	}
-	load_schedule(schedule);
+	load_schedule(&task, schedule);
 
 	box_init();
 	if (!worker_import(python, arguments[1]) ||
@@ -359,14 +373,15 @@ int main(int argument_count, char **arguments)
 		return 1;
 	}
 	/* every agent starts as this one snapshot of the prepared worker */
-	prepared = box_commit();
+	task.prepared = box_commit();
 	agent_count = atoi(arguments[4]);
 	agents = share(agent_count * sizeof(struct agent));
 	totals = share(sizeof(struct totals));
-	delays = share(agent_count * step_count * sizeof(double));
+	delays = share(agent_count * MOST_STEPS * sizeof(double));
 	init_totals();
 	for (number = 0; number < agent_count; number++) {
-		agents[number].state = prepared;
+		agents[number].task = &task;
+		agents[number].state = task.prepared;
 		look_ahead(&agents[number]);
 	}
 	start_ms = now_ms();
